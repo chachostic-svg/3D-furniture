@@ -23,6 +23,7 @@
           <label><span data-i18n="width">Ширина, см</span><input name="w" type="number" min="1" max="3000" step="1" value="400" required></label>
           <label><span data-i18n="length">Длина, см</span><input name="l" type="number" min="1" max="3000" step="1" value="300" required></label>
           <label><span data-i18n="height">Высота, см</span><input name="h" type="number" min="1" max="3000" step="1" value="260" required></label>
+          <label class="full"><span data-i18n="userHeight">Ваш рост, см (для 3D-прогулки)</span><input name="userHeight" type="number" min="50" max="250" step="1" value="170"></label>
           <button type="submit" class="full" data-i18n="apply">Применить</button>
         </form>
       </section>
@@ -89,6 +90,7 @@
         <strong data-i18n="view3d">3D-вид</strong>
         <button type="button" id="v3dOverview" class="small" data-i18n="v3d.overview">Обзор</button>
         <button type="button" id="v3dWalk" class="small" data-i18n="v3d.walk">Войти в комнату</button>
+        <label class="hudField"><span data-i18n="v3d.height">Рост, см</span><input id="v3dHeight" type="number" min="50" max="250" step="1"></label>
         <button type="button" id="v3dClose" class="small danger" data-i18n="v3d.close">Закрыть</button>
       </div>
       <p id="v3dHint" class="hudHint"></p>
@@ -99,6 +101,7 @@
   <script src="js/i18n.js"></script>
   <script src="js/geometry.js"></script>
   <script src="js/planner.js"></script>
+  <script src="js/models3d.js"></script>
   <script src="js/viewer3d.js"></script>
   <script src="js/app.js"></script>
 </body>

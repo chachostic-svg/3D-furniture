@@ -8,12 +8,13 @@
  *   walk     — first person at eye height: WASD / arrows, mouse look, collisions
  *              with walls and furniture.
  *
- * Usage: Viewer3D.open({ room, items, problems }) from a click handler
+ * Usage: Viewer3D.open({ room, items, problems, userHeight, onHeightChange }) from a click handler
  * (fullscreen needs a user gesture).
  */
 (function () {
   const FOV = (60 * Math.PI) / 180;
-  const EYE = 160;          // eye height, cm
+  const MIN_HEIGHT = 50, MAX_HEIGHT = 250; // user's height, cm
+  const GAZE_AT = 75;       // a calm gaze rests on the middle of the room at table height
   const RADIUS = 20;        // body radius for collisions, cm
   const WALK = 150;         // cm/s
   const RUN = 320;
@@ -58,6 +59,9 @@
     return r;
   }
 
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const mixColor = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
+
   function hexColor(c) {
     if (typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return COLORS.item;
     const n = parseInt(c.slice(1), 16);
@@ -78,14 +82,14 @@
       vertex(lines, a, [0, 0, 0], color);
       vertex(lines, b, [0, 0, 0], color);
     }
-    function box(x0, y0, z0, x1, y1, z1, color) {
+    function box(x0, y0, z0, x1, y1, z1, color, edge = COLORS.edge) {
       const P = (x, y, z) => [x, y, z];
       quad(P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1), [0, 1, 0], color);
       quad(P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1), [0, 0, 1], color);
       quad(P(x0, y0, z0), P(x1, y0, z0), P(x1, y1, z0), P(x0, y1, z0), [0, 0, -1], color);
       quad(P(x0, y0, z0), P(x0, y0, z1), P(x0, y1, z1), P(x0, y1, z0), [-1, 0, 0], color);
       quad(P(x1, y0, z0), P(x1, y0, z1), P(x1, y1, z1), P(x1, y1, z0), [1, 0, 0], color);
-      const e = COLORS.edge;
+      const e = edge;
       for (const y of [y0, y1]) {
         line(P(x0, y, z0), P(x1, y, z0), e); line(P(x1, y, z0), P(x1, y, z1), e);
         line(P(x1, y, z1), P(x0, y, z1), e); line(P(x0, y, z1), P(x0, y, z0), e);
@@ -120,11 +124,24 @@
     }
     for (const [x, z] of [[0, 0], [w, 0], [w, l], [0, l]]) m.line(P(x, 0, z), P(x, h, z), e);
 
-    // furniture: footprint from the plan, real height
+    // furniture: a model built in the item's own space, then placed and turned like on the plan
     for (const it of items) {
       const fp = Geometry.footprint(it);
-      const color = (problems.get(it.uid) || []).length ? COLORS.bad : hexColor(it.color);
-      m.box(fp.x, 0, fp.y, fp.x + fp.w, it.h, fp.y + fp.l, color);
+      const bad = (problems.get(it.uid) || []).length > 0;
+      const place = (x0, y0, z0, x1, y1, z1, color) => {
+        let ax, az, bx, bz;
+        if (it.rot === 90) {
+          // turned 90°: local depth runs along world x, the front (z = l) faces the plan's left wall
+          ax = fp.x + it.l - z1; bx = fp.x + it.l - z0;
+          az = fp.y + x0; bz = fp.y + x1;
+        } else {
+          ax = fp.x + x0; bx = fp.x + x1;
+          az = fp.y + z0; bz = fp.y + z1;
+        }
+        const c = bad ? mixColor(color, COLORS.bad, 0.65) : color;
+        m.box(ax, y0, az, bx, y1, bz, c, c.map((v) => v * 0.5));
+      };
+      FurnitureModels.build(it.kind, it.w, it.l, it.h, hexColor(it.color), place);
     }
     return m;
   }
@@ -218,7 +235,11 @@
   let el, canvas, renderer, hint, crosshair;
   let open = false, mode = 'overview', raf = 0, lastTime = 0;
   let room = null, rects = [];
+  let userHeight = 170, onHeightChange = null, heightInput;
   const keys = new Set();
+
+  // Eyes are about 7 % below the top of the head; never above the ceiling.
+  const eyeHeight = () => Math.round(clamp(userHeight * 0.93, 20, room.h - 10));
   const orbit = { yaw: 0, pitch: -0.75, dist: 1000 };
   const walker = { x: 0, z: 0, yaw: 0, pitch: 0 };
   let dragging = null;
@@ -239,6 +260,16 @@
     $('v3dOverview').addEventListener('click', () => setMode('overview'));
     $('v3dWalk').addEventListener('click', () => setMode('walk'));
     $('v3dClose').addEventListener('click', close);
+
+    heightInput = $('v3dHeight');
+    heightInput.addEventListener('input', () => {
+      const v = Number(heightInput.value);
+      if (!Number.isInteger(v) || v < MIN_HEIGHT || v > MAX_HEIGHT) return;
+      userHeight = v;
+      if (mode === 'walk') walker.pitch = gazePitch();
+      updateHint();
+      if (onHeightChange) onHeightChange(v);
+    });
 
     canvas.addEventListener('pointerdown', (e) => {
       if (mode === 'walk' && !document.pointerLockElement && canvas.requestPointerLock) {
@@ -267,6 +298,7 @@
     window.addEventListener('keydown', (e) => {
       if (!open) return;
       if (e.key === 'Escape' && !document.pointerLockElement) { close(); return; }
+      if (e.target && e.target.tagName === 'INPUT') return; // typing the height, not walking
       keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
@@ -319,7 +351,21 @@
     walker.z = p.z;
     walker.yaw = Math.atan2(room.w / 2 - p.x, -(room.l / 2 - p.z));
     if (Math.abs(room.w / 2 - p.x) < 1 && Math.abs(room.l / 2 - p.z) < 1) walker.yaw = 0;
-    walker.pitch = -0.1;
+    walker.pitch = gazePitch();
+  }
+
+  // Look down at the middle of the room at table height: a tall person looks down more.
+  function gazePitch() {
+    const dist = Math.max(60, Math.hypot(room.w / 2 - walker.x, room.l / 2 - walker.z));
+    return clamp(Math.atan2(GAZE_AT - eyeHeight(), dist), -0.7, 0.2);
+  }
+
+  function updateHint() {
+    if (mode === 'walk') {
+      hint.textContent = I18n.t('v3d.hintWalk') + ' ' + I18n.t('v3d.eye', { cm: eyeHeight() });
+    } else {
+      hint.textContent = I18n.t('v3d.hintOverview');
+    }
   }
 
   function step(dt) {
@@ -358,7 +404,7 @@
       near = 10;
     } else {
       step(dt);
-      const y = Math.max(20, Math.min(EYE, room.h - 15));
+      const y = eyeHeight();
       const cp = Math.cos(walker.pitch);
       eye = [walker.x, y, walker.z];
       target = [
@@ -380,7 +426,7 @@
     $('v3dOverview').classList.toggle('active', mode === 'overview');
     $('v3dWalk').classList.toggle('active', mode === 'walk');
     crosshair.hidden = mode !== 'walk';
-    hint.textContent = I18n.t(mode === 'walk' ? 'v3d.hintWalk' : 'v3d.hintOverview');
+    updateHint();
     canvas.focus();
   }
 
@@ -391,7 +437,10 @@
       return;
     }
     room = { ...data.room };
-    rects = data.items.map((it) => Geometry.footprint(it));
+    userHeight = data.userHeight || 170;
+    onHeightChange = data.onHeightChange || null;
+    heightInput.value = userHeight;
+    rects =data.items.map((it) => Geometry.footprint(it));
     renderer.upload(buildScene(room, data.items, data.problems));
 
     orbit.yaw = 0;

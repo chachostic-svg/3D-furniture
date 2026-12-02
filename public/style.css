@@ -152,3 +152,6 @@ button.small { padding: 3px 8px; font-size: 13px; }
   border-radius: 50%; background: rgba(0, 0, 0, 0.5); border: 1px solid #fff; pointer-events: none;
 }
 .crosshair[hidden] { display: none; }
+.hudField { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+.hudField span { display: inline; margin: 0; }
+.hudField input { width: 72px; padding: 3px 6px; }

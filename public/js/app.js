@@ -9,7 +9,12 @@
     items: [],
     selectedUid: null,
     problems: new Map(), // uid -> problem[]
+    userHeight: 170,     // cm, sets the camera height in the 3D walk
   };
+  try {
+    const h = Number(localStorage.getItem('userHeight'));
+    if (Number.isInteger(h) && h >= 50 && h <= 250) state.userHeight = h;
+  } catch { /* storage unavailable */ }
   let catalog = [];
   let nextUid = 1;
   let message = null;   // { kind: 'ok'|'error', build: () => string } — rebuilt on language change
@@ -205,6 +210,7 @@
     const itemName = c && name === nameOf(c.name) && sizes.w === c.w && sizes.l === c.l && sizes.h === c.h ? c.name : name;
     const item = {
       uid: nextUid++,
+      kind: c ? c.id : 'custom', // which 3D model to build
       name: itemName,
       ...sizes,
       x: 0, y: 0, rot: 0,
@@ -303,11 +309,32 @@
     e.preventDefault();
     const sizes = readSizes(roomForm);
     if (!sizes) return say('error', () => t('err.size'));
+    if (!applyUserHeight()) return;
     state.room = sizes;
     update();
     if (state.problems.size) summarize();
     else say('ok', () => t('ok.roomApplied'));
   });
+
+  function setUserHeight(h) {
+    state.userHeight = h;
+    roomForm.elements.userHeight.value = h;
+    try { localStorage.setItem('userHeight', String(h)); } catch { /* ignore */ }
+  }
+
+  function applyUserHeight() {
+    const raw = roomForm.elements.userHeight.value.trim();
+    const h = Number(raw);
+    if (raw === '' || !Number.isInteger(h) || h < 50 || h > 250) {
+      say('error', () => t('err.userHeight'));
+      return false;
+    }
+    setUserHeight(h);
+    return true;
+  }
+
+  roomForm.elements.userHeight.value = state.userHeight;
+  roomForm.elements.userHeight.addEventListener('change', applyUserHeight);
 
   catalogSelect.addEventListener('change', fillAddForm);
 
@@ -338,7 +365,13 @@
 
   $('view3dBtn').addEventListener('click', () => {
     recheck();
-    Viewer3D.open({ room: state.room, items: state.items, problems: state.problems });
+    Viewer3D.open({
+      room: state.room,
+      items: state.items,
+      problems: state.problems,
+      userHeight: state.userHeight,
+      onHeightChange: setUserHeight,
+    });
   });
 
   document.addEventListener('keydown', (e) => {
