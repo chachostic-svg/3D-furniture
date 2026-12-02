@@ -1,0 +1,10 @@
+[
+  { "id": "bed",        "name": { "ru": "Кровать двуспальная", "en": "Double bed" },     "w": 160, "l": 200, "h": 45,  "color": "#a7c7e7" },
+  { "id": "sofa",       "name": { "ru": "Диван",               "en": "Sofa" },           "w": 220, "l": 95,  "h": 85,  "color": "#c3b1e1" },
+  { "id": "wardrobe",   "name": { "ru": "Шкаф",                "en": "Wardrobe" },       "w": 120, "l": 60,  "h": 220, "color": "#d2b48c" },
+  { "id": "desk",       "name": { "ru": "Стол письменный",     "en": "Desk" },           "w": 120, "l": 70,  "h": 75,  "color": "#b5d8a6" },
+  { "id": "chair",      "name": { "ru": "Стул",                "en": "Chair" },          "w": 45,  "l": 50,  "h": 90,  "color": "#f4c7a1" },
+  { "id": "nightstand", "name": { "ru": "Тумба прикроватная",  "en": "Nightstand" },     "w": 45,  "l": 40,  "h": 55,  "color": "#e8d8a8" },
+  { "id": "dresser",    "name": { "ru": "Комод",               "en": "Dresser" },        "w": 100, "l": 45,  "h": 85,  "color": "#e3b8b8" },
+  { "id": "shelf",      "name": { "ru": "Стеллаж",             "en": "Bookshelf" },      "w": 80,  "l": 35,  "h": 200, "color": "#bcd4d6" }
+]

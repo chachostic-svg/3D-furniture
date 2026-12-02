@@ -1,0 +1,14 @@
+{
+  "name": "furniture-room-planner",
+  "version": "0.1.0",
+  "description": "Мебель на заказ: планировщик комнаты",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
