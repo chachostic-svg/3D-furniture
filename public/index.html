@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мебель на заказ — планировщик комнаты</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <strong data-i18n="brand">Мебель на заказ</strong>
+      <span class="muted" data-i18n="subtitle">Планировщик комнаты</span>
+    </div>
+    <button id="langBtn" class="ghost" type="button" data-i18n="lang">EN</button>
+  </header>
+
+  <main class="layout">
+    <aside class="side">
+      <section class="card">
+        <h2 data-i18n="room">Комната</h2>
+        <form id="roomForm" class="grid3" novalidate>
+          <label><span data-i18n="width">Ширина, см</span><input name="w" type="number" min="1" max="3000" step="1" value="400" required></label>
+          <label><span data-i18n="length">Длина, см</span><input name="l" type="number" min="1" max="3000" step="1" value="300" required></label>
+          <label><span data-i18n="height">Высота, см</span><input name="h" type="number" min="1" max="3000" step="1" value="260" required></label>
+          <button type="submit" class="full" data-i18n="apply">Применить</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2 data-i18n="furniture">Мебель</h2>
+        <form id="addForm" novalidate>
+          <label><span data-i18n="catalog">Из каталога</span><select id="catalogSelect" name="catalog"></select></label>
+          <label><span data-i18n="name">Название</span><input name="name" type="text" maxlength="100" required></label>
+          <div class="grid3">
+            <label><span data-i18n="width">Ширина, см</span><input name="w" type="number" min="1" max="3000" step="1" required></label>
+            <label><span data-i18n="length">Длина, см</span><input name="l" type="number" min="1" max="3000" step="1" required></label>
+            <label><span data-i18n="height">Высота, см</span><input name="h" type="number" min="1" max="3000" step="1" required></label>
+          </div>
+          <button type="submit" class="full" data-i18n="add">Добавить</button>
+        </form>
+      </section>
+
+      <section class="card" id="selectedCard" hidden>
+        <h2 data-i18n="selected">Выбранный предмет</h2>
+        <form id="editForm" novalidate>
+          <label><span data-i18n="name">Название</span><input name="name" type="text" maxlength="100" required></label>
+          <div class="grid3">
+            <label><span data-i18n="width">Ширина, см</span><input name="w" type="number" min="1" max="3000" step="1" required></label>
+            <label><span data-i18n="length">Длина, см</span><input name="l" type="number" min="1" max="3000" step="1" required></label>
+            <label><span data-i18n="height">Высота, см</span><input name="h" type="number" min="1" max="3000" step="1" required></label>
+          </div>
+          <div class="row">
+            <button type="submit" data-i18n="save">Сохранить</button>
+            <button type="button" id="rotateBtn" class="ghost" data-i18n="rotate">Повернуть на 90°</button>
+            <button type="button" id="findBtn" class="ghost" data-i18n="findPlace">Найти место</button>
+            <button type="button" id="removeBtn" class="danger" data-i18n="remove">Удалить</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2 data-i18n="order">Заявка</h2>
+        <form id="orderForm" novalidate>
+          <label><span data-i18n="clientName">Ваше имя</span><input name="name" type="text" maxlength="100" autocomplete="name" required></label>
+          <label><span data-i18n="phone">Телефон</span><input name="phone" type="tel" maxlength="30" autocomplete="tel" required></label>
+          <label><span data-i18n="comment">Комментарий</span><textarea name="comment" rows="2" maxlength="1000"></textarea></label>
+          <button type="submit" class="full" data-i18n="send">Отправить заявку</button>
+        </form>
+      </section>
+    </aside>
+
+    <section class="plan">
+      <div id="message" class="message" role="status" aria-live="polite"></div>
+      <div class="canvasWrap"><canvas id="plan"></canvas></div>
+      <p class="muted small" data-i18n="hint">Перетаскивайте мебель мышью.</p>
+      <h2 data-i18n="onPlan">На плане</h2>
+      <ul id="itemList" class="items"></ul>
+    </section>
+  </main>
+
+  <script src="js/i18n.js"></script>
+  <script src="js/geometry.js"></script>
+  <script src="js/planner.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
