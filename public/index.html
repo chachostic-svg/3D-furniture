@@ -73,15 +73,33 @@
     <section class="plan">
       <div id="message" class="message" role="status" aria-live="polite"></div>
       <div class="canvasWrap"><canvas id="plan"></canvas></div>
-      <p class="muted small" data-i18n="hint">Перетаскивайте мебель мышью.</p>
+      <div class="planBar">
+        <p class="muted small" data-i18n="hint">Перетаскивайте мебель мышью.</p>
+        <button type="button" id="view3dBtn" data-i18n="view3d">3D-вид</button>
+      </div>
       <h2 data-i18n="onPlan">На плане</h2>
       <ul id="itemList" class="items"></ul>
     </section>
   </main>
 
+  <div id="viewer3d" class="viewer" hidden>
+    <canvas id="scene3d" tabindex="0"></canvas>
+    <div class="hud">
+      <div class="hudBar">
+        <strong data-i18n="view3d">3D-вид</strong>
+        <button type="button" id="v3dOverview" class="small" data-i18n="v3d.overview">Обзор</button>
+        <button type="button" id="v3dWalk" class="small" data-i18n="v3d.walk">Войти в комнату</button>
+        <button type="button" id="v3dClose" class="small danger" data-i18n="v3d.close">Закрыть</button>
+      </div>
+      <p id="v3dHint" class="hudHint"></p>
+    </div>
+    <div id="v3dCross" class="crosshair" hidden></div>
+  </div>
+
   <script src="js/i18n.js"></script>
   <script src="js/geometry.js"></script>
   <script src="js/planner.js"></script>
+  <script src="js/viewer3d.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

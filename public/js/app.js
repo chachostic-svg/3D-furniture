@@ -336,7 +336,13 @@
   $('findBtn').addEventListener('click', () => { const it = selected(); if (it) findPlaceFor(it); });
   $('removeBtn').addEventListener('click', () => { const it = selected(); if (it) removeItem(it); });
 
+  $('view3dBtn').addEventListener('click', () => {
+    recheck();
+    Viewer3D.open({ room: state.room, items: state.items, problems: state.problems });
+  });
+
   document.addEventListener('keydown', (e) => {
+    if (Viewer3D.isOpen()) return; // keys belong to the 3D walk
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     const it = selected();

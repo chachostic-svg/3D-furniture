@@ -56,6 +56,13 @@
       'err.order.server': 'Не удалось отправить заявку. Попробуйте ещё раз.',
       'ok.order': 'Заявка №{id} отправлена. Мы свяжемся с вами.',
       'err.catalog': 'Не удалось загрузить каталог.',
+      view3d: '3D-вид',
+      'v3d.overview': 'Обзор',
+      'v3d.walk': 'Войти в комнату',
+      'v3d.close': 'Закрыть',
+      'v3d.hintOverview': 'Тяните мышью — вращать, колесо — приблизить. «Войти в комнату» — прогулка внутри.',
+      'v3d.hintWalk': 'Щёлкните по сцене и двигайте мышью, чтобы смотреть. WASD или стрелки — идти, Shift — быстрее, Esc — отпустить мышь / выйти.',
+      'v3d.noWebgl': 'Браузер не поддерживает WebGL, 3D-вид недоступен.',
     },
     en: {
       title: 'Custom furniture — room planner',
@@ -111,6 +118,13 @@
       'err.order.server': 'Could not send the order. Please try again.',
       'ok.order': 'Order #{id} sent. We will contact you.',
       'err.catalog': 'Could not load the catalogue.',
+      view3d: '3D view',
+      'v3d.overview': 'Overview',
+      'v3d.walk': 'Enter the room',
+      'v3d.close': 'Close',
+      'v3d.hintOverview': 'Drag to rotate, wheel to zoom. “Enter the room” to walk inside.',
+      'v3d.hintWalk': 'Click the scene and move the mouse to look. WASD or arrows to walk, Shift to run, Esc to release the mouse / exit.',
+      'v3d.noWebgl': 'This browser has no WebGL, the 3D view is unavailable.',
     },
   };
 

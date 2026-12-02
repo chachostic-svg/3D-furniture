@@ -126,3 +126,29 @@ button.small { padding: 3px 8px; font-size: 13px; }
 .items .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
 .items .title { flex: 1; min-width: 140px; }
 .items .problems { flex-basis: 100%; color: var(--error); font-size: 13px; }
+
+.planBar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; }
+.planBar p { margin: 0; }
+.planBar button { white-space: nowrap; }
+
+/* 3D view: covers the whole window, and goes fullscreen when the browser allows it */
+.viewer { position: fixed; inset: 0; z-index: 100; background: #e3e8ed; }
+.viewer[hidden] { display: none; }
+#scene3d { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
+.hud { position: absolute; top: 12px; left: 12px; right: 12px; pointer-events: none; }
+.hudBar {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 8px 10px; background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--line); border-radius: 8px; pointer-events: auto;
+}
+.hudBar strong { margin-right: 4px; }
+.hudBar button:not(.danger):not(.active) { background: transparent; color: var(--accent); }
+.hudHint {
+  width: fit-content; max-width: 100%; margin: 8px 0 0; padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.85); border-radius: 6px; font-size: 13px; color: var(--muted);
+}
+.crosshair {
+  position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+  border-radius: 50%; background: rgba(0, 0, 0, 0.5); border: 1px solid #fff; pointer-events: none;
+}
+.crosshair[hidden] { display: none; }
