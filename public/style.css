@@ -155,3 +155,13 @@ button.small { padding: 3px 8px; font-size: 13px; }
 .hudField { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
 .hudField span { display: inline; margin: 0; }
 .hudField input { width: 72px; padding: 3px 6px; }
+
+/* windows panel */
+.winRow { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+.winRow.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.winRow.bad { border-color: var(--error); }
+.winRow .problems { color: var(--error); font-size: 13px; }
+.winHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.winGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.winGrid label { margin-bottom: 2px; font-size: 12px; }
+.winGrid input, .winGrid select { padding: 4px 6px; }

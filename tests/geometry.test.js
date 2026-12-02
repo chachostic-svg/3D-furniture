@@ -72,3 +72,50 @@ test('findPlace reports shortage of free space', () => {
 test('findPlace reports the ceiling', () => {
   assert.deepEqual(G.findPlace(item('a', 50, 50, 280), room, []), { ok: false, reason: { type: 'height', cm: 20 } });
 });
+
+test('rotation goes 0 → 90 → 180 → 270 → 0 around the centre', () => {
+  let it = item('a', 100, 50, 80, 100, 100);
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    it = { ...it, ...G.rotated(it) };
+    seen.push([it.rot, it.x, it.y]);
+  }
+  assert.deepEqual(seen, [[90, 125, 75], [180, 100, 100], [270, 125, 75], [0, 100, 100]]);
+});
+
+test('180° keeps the footprint, 270° swaps it like 90°', () => {
+  assert.deepEqual(G.footprint(item('a', 100, 50, 80, 0, 0, 180)), { x: 0, y: 0, w: 100, l: 50 });
+  assert.deepEqual(G.footprint(item('a', 100, 50, 80, 0, 0, 270)), { x: 0, y: 0, w: 50, l: 100 });
+  assert.deepEqual(G.checkItem(item('a', 100, 50, 80, 0, 250, 270), room, []), [{ type: 'wall', side: 'bottom', cm: 50 }]);
+});
+
+test('rotated() can turn straight to a chosen angle', () => {
+  assert.deepEqual(G.rotated(item('a', 100, 50, 80, 100, 100), 270), { x: 125, y: 75, rot: 270 });
+});
+
+test('findPlace keeps 180° when it fits', () => {
+  assert.deepEqual(G.findPlace(item('a', 100, 50, 80, 0, 0, 180), room, []), { ok: true, x: 0, y: 0, rot: 180 });
+});
+
+const win = (id, wall, offset, width = 100, height = 140, sill = 80) => ({ id, wall, offset, width, height, sill });
+
+test('window inside its wall is fine', () => {
+  assert.deepEqual(G.checkWindow(win(1, 'top', 150), room, []), []);
+  assert.deepEqual(G.checkWindow(win(1, 'left', 200), room, []), []); // left wall is 300 long
+});
+
+test('window past the wall end, above the ceiling, or over another window', () => {
+  assert.deepEqual(G.checkWindow(win(1, 'left', 250), room, []), [{ type: 'winEdge', cm: 50 }]);
+  assert.deepEqual(G.checkWindow(win(1, 'top', 0, 100, 200, 80), room, []), [{ type: 'winCeiling', cm: 20 }]);
+  const other = win(2, 'top', 80);
+  assert.deepEqual(G.checkWindow(win(1, 'top', 0), room, [other]), [{ type: 'winOverlap', id: 2 }]);
+  assert.deepEqual(G.checkWindow(win(1, 'top', 0, 80), room, [other]), []); // touching is fine
+  assert.deepEqual(G.checkWindow(win(1, 'bottom', 0), room, [other]), []); // other wall
+});
+
+test('clampWindow fits a window into a smaller room', () => {
+  const w = G.clampWindow(win(1, 'top', 350, 100, 140, 150), { w: 300, l: 300, h: 250 });
+  assert.deepEqual(G.checkWindow(w, { w: 300, l: 300, h: 250 }, []), []);
+  assert.equal(w.offset, 200);
+  assert.equal(w.sill, 110);
+});

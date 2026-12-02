@@ -3,9 +3,11 @@
  * The planner does not decide what is allowed — it reports to app.js through callbacks.
  *
  * opts: {
- *   getState(): { room, items, selectedUid, problems: Map<uid, problem[]> },
+ *   getState(): { room, items, selectedUid, problems: Map<uid, problem[]>,
+ *                 windows, selectedWindowId, windowProblems: Map<id, problem[]> },
  *   label(item): string,
- *   onSelect(uid|null), onDragMove(item), onDrop(item)
+ *   onSelect(uid|null), onDragMove(item), onDrop(item),
+ *   onWindowSelect(id), onWindowDrag(win, offset), onWindowDrop(win)
  * }
  */
 (function () {
@@ -39,7 +41,8 @@
 
     function draw() {
       frame = 0;
-      const { room, items, selectedUid, problems } = opts.getState();
+      const state = opts.getState();
+      const { room, items, selectedUid, problems } = state;
       ctx.clearRect(0, 0, cssW, cssH);
       layout(room);
       const rw = room.w * scale, rl = room.l * scale;
@@ -64,6 +67,9 @@
       ctx.strokeStyle = '#4a4339';
       ctx.lineWidth = 4;
       ctx.strokeRect(ox - 2, oy - 2, rw + 4, rl + 4);
+
+      // windows on the walls
+      for (const win of state.windows || []) drawWindow(win, room, win.id === state.selectedWindowId, (state.windowProblems.get(win.id) || []).length > 0);
 
       // room size labels
       ctx.fillStyle = '#7a756d';
@@ -97,11 +103,14 @@
       ctx.strokeRect(x, y, w, h);
       ctx.globalAlpha = 1;
 
-      // "front" mark: a short line on the side that was the bottom edge before rotation
+      // "front" mark: a short line on the side the item faces
+      // (0° — bottom, 90° — left, 180° — top, 270° — right; each step turns clockwise)
       ctx.strokeStyle = 'rgba(0,0,0,0.35)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       if (item.rot === 90) { ctx.moveTo(x + 3, y + h * 0.3); ctx.lineTo(x + 3, y + h * 0.7); }
+      else if (item.rot === 180) { ctx.moveTo(x + w * 0.3, y + 3); ctx.lineTo(x + w * 0.7, y + 3); }
+      else if (item.rot === 270) { ctx.moveTo(x + w - 3, y + h * 0.3); ctx.lineTo(x + w - 3, y + h * 0.7); }
       else { ctx.moveTo(x + w * 0.3, y + h - 3); ctx.lineTo(x + w * 0.7, y + h - 3); }
       ctx.stroke();
 
@@ -124,6 +133,49 @@
         ctx.fillText(opts.label(item), cx, cy);
       }
       ctx.restore();
+    }
+
+    // Window segment on the plan, in px: from (x0,y0) to (x1,y1) along the wall line.
+    function windowSegment(win, room) {
+      const a = win.offset, b = win.offset + win.width;
+      switch (win.wall) {
+        case 'top': return { x0: ox + a * scale, y0: oy, x1: ox + b * scale, y1: oy, horizontal: true };
+        case 'bottom': return { x0: ox + a * scale, y0: oy + room.l * scale, x1: ox + b * scale, y1: oy + room.l * scale, horizontal: true };
+        case 'left': return { x0: ox, y0: oy + a * scale, x1: ox, y1: oy + b * scale, horizontal: false };
+        default: return { x0: ox + room.w * scale, y0: oy + a * scale, x1: ox + room.w * scale, y1: oy + b * scale, horizontal: false };
+      }
+    }
+
+    function drawWindow(win, room, selected, bad) {
+      const s = windowSegment(win, room);
+      const t = 10; // px, drawn wider than the wall line
+      const rx = s.horizontal ? s.x0 : s.x0 - t / 2;
+      const ry = s.horizontal ? s.y0 - t / 2 : s.y0;
+      const rw = s.horizontal ? s.x1 - s.x0 : t;
+      const rh = s.horizontal ? t : s.y1 - s.y0;
+      ctx.fillStyle = bad ? '#ef9a9a' : '#cfe8fb';
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.lineWidth = selected ? 2.5 : 1.5;
+      ctx.strokeStyle = bad ? '#c62828' : selected ? '#8a5a2b' : '#4a7fa8';
+      ctx.strokeRect(rx, ry, rw, rh);
+      // glass line in the middle
+      ctx.beginPath();
+      ctx.moveTo(s.x0, s.y0);
+      ctx.lineTo(s.x1, s.y1);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Window under the pointer: close to its wall line and within its span.
+    function hitWindow(px, py) {
+      const { room, windows } = opts.getState();
+      if (!windows) return null;
+      const near = 9;
+      return windows.find((win) => {
+        const s = windowSegment(win, room);
+        if (s.horizontal) return Math.abs(py - s.y0) <= near && px >= s.x0 && px <= s.x1;
+        return Math.abs(px - s.x0) <= near && py >= s.y0 && py <= s.y1;
+      }) || null;
     }
 
     function requestDraw() {
@@ -150,11 +202,19 @@
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       const pt = localPoint(e);
-      const item = hit(pt.x, pt.y);
-      opts.onSelect(item ? item.uid : null);
-      if (!item) return;
       const cm = toCm(pt.x, pt.y);
-      drag = { item, dx: cm.x - item.x, dy: cm.y - item.y, pointerId: e.pointerId };
+      // windows sit on the walls; they are picked first when the pointer is on a wall
+      const win = hitWindow(pt.x, pt.y);
+      if (win) {
+        opts.onWindowSelect(win.id);
+        const along = win.wall === 'top' || win.wall === 'bottom' ? cm.x : cm.y;
+        drag = { win, grab: along - win.offset, pointerId: e.pointerId };
+      } else {
+        const item = hit(pt.x, pt.y);
+        opts.onSelect(item ? item.uid : null);
+        if (!item) return;
+        drag = { item, dx: cm.x - item.x, dy: cm.y - item.y, pointerId: e.pointerId };
+      }
       try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
       canvas.style.cursor = 'grabbing';
       e.preventDefault();
@@ -163,11 +223,23 @@
     canvas.addEventListener('pointermove', (e) => {
       const pt = localPoint(e);
       if (!drag) {
-        canvas.style.cursor = hit(pt.x, pt.y) ? 'grab' : 'default';
+        const w = hitWindow(pt.x, pt.y);
+        canvas.style.cursor = w ? (w.wall === 'top' || w.wall === 'bottom' ? 'ew-resize' : 'ns-resize')
+          : hit(pt.x, pt.y) ? 'grab' : 'default';
         return;
       }
       if (e.pointerId !== drag.pointerId) return;
       const cm = toCm(pt.x, pt.y);
+      if (drag.win) {
+        // a window slides only along its wall, in 1 cm steps
+        const along = drag.win.wall === 'top' || drag.win.wall === 'bottom' ? cm.x : cm.y;
+        const offset = Math.round(along - drag.grab);
+        if (offset !== drag.win.offset) {
+          opts.onWindowDrag(drag.win, offset);
+          requestDraw();
+        }
+        return;
+      }
       const nx = Math.round(cm.x - drag.dx);   // snap to 1 cm
       const ny = Math.round(cm.y - drag.dy);
       if (nx === drag.item.x && ny === drag.item.y) return;
@@ -179,10 +251,11 @@
 
     function endDrag(e) {
       if (!drag || e.pointerId !== drag.pointerId) return;
-      const item = drag.item;
+      const d = drag;
       drag = null;
-      canvas.style.cursor = 'grab';
-      opts.onDrop(item);
+      canvas.style.cursor = 'default';
+      if (d.win) opts.onWindowDrop(d.win);
+      else opts.onDrop(d.item);
       requestDraw();
     }
     canvas.addEventListener('pointerup', endDrag);

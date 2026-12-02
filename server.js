@@ -37,7 +37,15 @@ function validateOrder(body) {
     if (!it || !isStr(it.name, 100)) return 'bad_items';
     if (!isSize(it.w) || !isSize(it.l) || !isSize(it.h)) return 'bad_items';
     if (!Number.isInteger(it.x) || !Number.isInteger(it.y)) return 'bad_items';
-    if (it.rot !== 0 && it.rot !== 90) return 'bad_items';
+    if (![0, 90, 180, 270].includes(it.rot)) return 'bad_items';
+  }
+  if (body.windows != null) {
+    if (!Array.isArray(body.windows) || body.windows.length > 20) return 'bad_windows';
+    for (const w of body.windows) {
+      if (!w || !['top', 'bottom', 'left', 'right'].includes(w.wall)) return 'bad_windows';
+      if (!isSize(w.width) || !isSize(w.height)) return 'bad_windows';
+      if (!Number.isInteger(w.offset) || w.offset < 0 || !Number.isInteger(w.sill) || w.sill < 0) return 'bad_windows';
+    }
   }
   return null;
 }
@@ -75,6 +83,7 @@ app.post('/api/orders', async (req, res) => {
     comment: (b.comment || '').trim(),
     room: { w: b.room.w, l: b.room.l, h: b.room.h },
     items: b.items.map((it) => ({ name: it.name.trim(), w: it.w, l: it.l, h: it.h, x: it.x, y: it.y, rot: it.rot })),
+    windows: (b.windows || []).map((w) => ({ wall: w.wall, offset: w.offset, width: w.width, height: w.height, sill: w.sill })),
   };
   try {
     await appendOrder(order);

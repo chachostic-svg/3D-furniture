@@ -1,15 +1,21 @@
 /*
- * 3D view of the room on plain WebGL (no libraries).
+ * 3D view of the room on plain WebGL (no libraries). The scene itself is built in
+ * scene3d.js; this file draws it, lights it and moves the camera.
  * Plan → 3D: plan x → X, plan y → Z, height → Y. Units: cm.
  *
- * Two modes:
+ * Two camera modes:
  *   overview — orbit around the room (drag to rotate, wheel to zoom);
  *              walls face inward, so the near walls are culled and you see inside.
  *   walk     — first person at eye height: WASD / arrows, mouse look, collisions
  *              with walls and furniture.
  *
- * Usage: Viewer3D.open({ room, items, problems, userHeight, onHeightChange }) from a click handler
- * (fullscreen needs a user gesture).
+ * Light:
+ *   day   — sunlight outside, daylight coming in through every window;
+ *   night — moonlight outside and faint through the windows, ceiling lamps on.
+ *   The lamps can also be switched on or off by hand.
+ *
+ * Usage: Viewer3D.open({ room, items, problems, windows, userHeight, onHeightChange })
+ * from a click handler (fullscreen needs a user gesture).
  */
 (function () {
   const FOV = (60 * Math.PI) / 180;
@@ -18,22 +24,34 @@
   const RADIUS = 20;        // body radius for collisions, cm
   const WALK = 150;         // cm/s
   const RUN = 320;
-  const COLORS = {
-    floor: [0.79, 0.68, 0.53],
-    grid: [0.66, 0.55, 0.41],
-    wall: [0.93, 0.91, 0.87],
-    ceiling: [0.98, 0.98, 0.97],
-    edge: [0.24, 0.21, 0.18],
-    bad: [0.9, 0.3, 0.28],
-    sky: [0.89, 0.91, 0.93],
-    item: [0.8, 0.77, 0.72],
+  const MAX_WINDOWS = 8, MAX_LAMPS = 4; // must match the shader
+
+  // Light settings for day and night.
+  const LIGHT = {
+    day: {
+      sky: [0.64, 0.79, 0.95],
+      ambIn: [0.4, 0.4, 0.42],
+      ambOut: [0.5, 0.55, 0.62],
+      sun: [0.75, 0.7, 0.6],
+      win: [1.25, 1.2, 1.08],
+      lamp: [0.75, 0.62, 0.42],
+    },
+    night: {
+      sky: [0.02, 0.035, 0.08],
+      ambIn: [0.045, 0.045, 0.07],
+      ambOut: [0.05, 0.06, 0.1],
+      sun: [0.16, 0.19, 0.3],
+      win: [0.14, 0.17, 0.3],
+      lamp: [1.15, 0.95, 0.66],
+    },
   };
 
-  // ---------- small vector / matrix helpers (column-major, like WebGL) ----------
+  // ---------- matrices (column-major, like WebGL) ----------
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
   function perspective(fovy, aspect, near, far) {
     const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
@@ -59,108 +77,64 @@
     return r;
   }
 
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const mixColor = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
-
-  function hexColor(c) {
-    if (typeof c !== 'string' || !/^#[0-9a-f]{6}$/i.test(c)) return COLORS.item;
-    const n = parseInt(c.slice(1), 16);
-    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-  }
-
-  // ---------- geometry builder: triangles (lit) and lines (edges, unlit) ----------
-  function createMesh() {
-    const tri = [], lines = [];
-    function vertex(out, p, n, c) { out.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2]); }
-
-    // Quad with corners in perimeter order; winding is fixed so that `n` is the front side.
-    function quad(a, b, c, d, n, color) {
-      if (dot(cross(sub(b, a), sub(c, a)), n) < 0) [b, d] = [d, b];
-      for (const p of [a, b, c, a, c, d]) vertex(tri, p, n, color);
-    }
-    function line(a, b, color) {
-      vertex(lines, a, [0, 0, 0], color);
-      vertex(lines, b, [0, 0, 0], color);
-    }
-    function box(x0, y0, z0, x1, y1, z1, color, edge = COLORS.edge) {
-      const P = (x, y, z) => [x, y, z];
-      quad(P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1), [0, 1, 0], color);
-      quad(P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1), [0, 0, 1], color);
-      quad(P(x0, y0, z0), P(x1, y0, z0), P(x1, y1, z0), P(x0, y1, z0), [0, 0, -1], color);
-      quad(P(x0, y0, z0), P(x0, y0, z1), P(x0, y1, z1), P(x0, y1, z0), [-1, 0, 0], color);
-      quad(P(x1, y0, z0), P(x1, y0, z1), P(x1, y1, z1), P(x1, y1, z0), [1, 0, 0], color);
-      const e = edge;
-      for (const y of [y0, y1]) {
-        line(P(x0, y, z0), P(x1, y, z0), e); line(P(x1, y, z0), P(x1, y, z1), e);
-        line(P(x1, y, z1), P(x0, y, z1), e); line(P(x0, y, z1), P(x0, y, z0), e);
-      }
-      for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]) line(P(x, y0, z), P(x, y1, z), e);
-    }
-    return { tri, lines, quad, line, box };
-  }
-
-  function buildScene(room, items, problems) {
-    const m = createMesh();
-    const { w, l, h } = room;
-    const P = (x, y, z) => [x, y, z];
-
-    // floor, ceiling and walls; every surface faces into the room
-    m.quad(P(0, 0, 0), P(w, 0, 0), P(w, 0, l), P(0, 0, l), [0, 1, 0], COLORS.floor);
-    m.quad(P(0, h, 0), P(w, h, 0), P(w, h, l), P(0, h, l), [0, -1, 0], COLORS.ceiling);
-    m.quad(P(0, 0, 0), P(w, 0, 0), P(w, h, 0), P(0, h, 0), [0, 0, 1], COLORS.wall);
-    m.quad(P(0, 0, l), P(w, 0, l), P(w, h, l), P(0, h, l), [0, 0, -1], COLORS.wall);
-    m.quad(P(0, 0, 0), P(0, 0, l), P(0, h, l), P(0, h, 0), [1, 0, 0], COLORS.wall);
-    m.quad(P(w, 0, 0), P(w, 0, l), P(w, h, l), P(w, h, 0), [-1, 0, 0], COLORS.wall);
-
-    // grid on the floor every 50 cm, like on the plan
-    for (let x = 50; x < w; x += 50) m.line(P(x, 0.3, 0), P(x, 0.3, l), COLORS.grid);
-    for (let z = 50; z < l; z += 50) m.line(P(0, 0.3, z), P(w, 0.3, z), COLORS.grid);
-
-    // room outline
-    const e = COLORS.edge;
-    for (const y of [0, h]) {
-      m.line(P(0, y, 0), P(w, y, 0), e); m.line(P(w, y, 0), P(w, y, l), e);
-      m.line(P(w, y, l), P(0, y, l), e); m.line(P(0, y, l), P(0, y, 0), e);
-    }
-    for (const [x, z] of [[0, 0], [w, 0], [w, l], [0, l]]) m.line(P(x, 0, z), P(x, h, z), e);
-
-    // furniture: a model built in the item's own space, then placed and turned like on the plan
-    for (const it of items) {
-      const fp = Geometry.footprint(it);
-      const bad = (problems.get(it.uid) || []).length > 0;
-      const place = (x0, y0, z0, x1, y1, z1, color) => {
-        let ax, az, bx, bz;
-        if (it.rot === 90) {
-          // turned 90°: local depth runs along world x, the front (z = l) faces the plan's left wall
-          ax = fp.x + it.l - z1; bx = fp.x + it.l - z0;
-          az = fp.y + x0; bz = fp.y + x1;
-        } else {
-          ax = fp.x + x0; bx = fp.x + x1;
-          az = fp.y + z0; bz = fp.y + z1;
-        }
-        const c = bad ? mixColor(color, COLORS.bad, 0.65) : color;
-        m.box(ax, y0, az, bx, y1, bz, c, c.map((v) => v * 0.5));
-      };
-      FurnitureModels.build(it.kind, it.w, it.l, it.h, hexColor(it.color), place);
-    }
-    return m;
-  }
-
-  // ---------- WebGL ----------
+  // ---------- shaders ----------
+  // uMode: 0 — glows by itself (sun, moon, lamps, stars, glass), 1 — indoor light, 2 — outdoor light.
   const VS = `
     attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol;
-    uniform mat4 uMVP; uniform float uLit;
-    varying vec3 vCol;
+    uniform mat4 uMVP; uniform float uPointSize;
+    varying vec3 vPos; varying vec3 vNor; varying vec3 vCol;
     void main() {
+      vPos = aPos; vNor = aNor; vCol = aCol;
+      gl_PointSize = uPointSize;
       gl_Position = uMVP * vec4(aPos, 1.0);
-      float d1 = max(dot(aNor, normalize(vec3(0.35, 0.85, 0.45))), 0.0);
-      float d2 = max(dot(aNor, normalize(vec3(-0.5, 0.3, -0.6))), 0.0);
-      vCol = mix(aCol, aCol * (0.68 + 0.24 * d1 + 0.14 * d2), uLit);
     }`;
   const FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
     precision mediump float;
-    varying vec3 vCol;
-    void main() { gl_FragColor = vec4(vCol, 1.0); }`;
+    #endif
+    varying vec3 vPos; varying vec3 vNor; varying vec3 vCol;
+    uniform int uMode; uniform float uAlpha; uniform vec3 uCam;
+    uniform vec3 uAmbIn; uniform vec3 uAmbOut; uniform vec3 uSunDir; uniform vec3 uSunCol;
+    uniform vec3 uWinCol; uniform vec3 uLampCol; uniform vec3 uFogCol;
+    uniform vec3 uWinPos[${MAX_WINDOWS}]; uniform vec3 uWinDir[${MAX_WINDOWS}]; uniform float uWinSize[${MAX_WINDOWS}];
+    uniform int uWinCount;
+    uniform vec3 uLampPos[${MAX_LAMPS}]; uniform int uLampCount;
+
+    void main() {
+      vec3 c = vCol;
+      bool hasN = dot(vNor, vNor) > 0.25;
+      vec3 n = hasN ? normalize(vNor) : vec3(0.0);
+      if (uMode == 1) {
+        vec3 light = uAmbIn;
+        for (int i = 0; i < ${MAX_WINDOWS}; i++) {
+          if (i >= uWinCount) break;
+          vec3 L = uWinPos[i] - vPos;
+          float d = length(L);
+          vec3 l = L / max(d, 1.0);
+          float ndl = hasN ? max(dot(n, l), 0.0) : 0.5;
+          float spread = max(dot(-l, uWinDir[i]), 0.0); // strongest straight in front of the window
+          float s = uWinSize[i] / 140.0;
+          float att = s * s / (1.0 + d * d / (240.0 * 240.0 * s));
+          light += uWinCol * ndl * (0.2 + 0.8 * spread) * att;
+        }
+        for (int i = 0; i < ${MAX_LAMPS}; i++) {
+          if (i >= uLampCount) break;
+          vec3 L = uLampPos[i] - vPos;
+          float d = length(L);
+          float ndl = hasN ? max(dot(n, L / max(d, 1.0)), 0.0) : 0.5;
+          light += uLampCol * ndl / (1.0 + d * d / (270.0 * 270.0));
+        }
+        c = vCol * light;
+      } else if (uMode == 2) {
+        float ndl = hasN ? max(dot(n, uSunDir), 0.0) : 0.5;
+        c = vCol * (uAmbOut + uSunCol * ndl);
+        float f = clamp((length(vPos - uCam) - 2500.0) / 26000.0, 0.0, 0.85);
+        c = mix(c, uFogCol, f);
+      }
+      gl_FragColor = vec4(c, uAlpha);
+    }`;
 
   function compile(gl, type, src) {
     const s = gl.createShader(type);
@@ -179,52 +153,106 @@
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
+    const attr = (n) => gl.getAttribLocation(prog, n);
+    const uni = (n) => gl.getUniformLocation(prog, n);
     const loc = {
-      pos: gl.getAttribLocation(prog, 'aPos'),
-      nor: gl.getAttribLocation(prog, 'aNor'),
-      col: gl.getAttribLocation(prog, 'aCol'),
-      mvp: gl.getUniformLocation(prog, 'uMVP'),
-      lit: gl.getUniformLocation(prog, 'uLit'),
+      pos: attr('aPos'), nor: attr('aNor'), col: attr('aCol'),
+      mvp: uni('uMVP'), pointSize: uni('uPointSize'), mode: uni('uMode'), alpha: uni('uAlpha'), cam: uni('uCam'),
+      ambIn: uni('uAmbIn'), ambOut: uni('uAmbOut'), sunDir: uni('uSunDir'), sunCol: uni('uSunCol'),
+      winCol: uni('uWinCol'), lampCol: uni('uLampCol'), fogCol: uni('uFogCol'),
+      winPos: uni('uWinPos'), winDir: uni('uWinDir'), winSize: uni('uWinSize'), winCount: uni('uWinCount'),
+      lampPos: uni('uLampPos'), lampCount: uni('uLampCount'),
     };
-    const triBuf = gl.createBuffer(), lineBuf = gl.createBuffer();
-    let triCount = 0, lineCount = 0;
 
-    function upload(mesh) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, triBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.tri), gl.STATIC_DRAW);
-      triCount = mesh.tri.length / 9;
-      gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.lines), gl.STATIC_DRAW);
-      lineCount = mesh.lines.length / 9;
+    const groups = {}; // name -> { buf, count }
+    function setGroup(name, data) {
+      if (!groups[name]) groups[name] = { buf: gl.createBuffer(), count: 0 };
+      gl.bindBuffer(gl.ARRAY_BUFFER, groups[name].buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+      groups[name].count = data.length / 9;
     }
 
-    function bind(buf) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    let lights = null, sky = [0, 0, 0];
+    function upload(scene, light) {
+      setGroup('outdoor', scene.outdoor.tri);
+      setGroup('indoor', scene.indoor.tri);
+      setGroup('indoorLines', scene.indoor.lines);
+      setGroup('emissive', scene.emissive.tri);
+      setGroup('glass', scene.glass.tri);
+      setGroup('stars', scene.stars);
+
+      // lights are fixed until the next upload
+      const wins = scene.lights.windows.slice(0, MAX_WINDOWS);
+      const lamps = scene.lights.lamps.slice(0, MAX_LAMPS);
+      const pos = new Float32Array(MAX_WINDOWS * 3), dir = new Float32Array(MAX_WINDOWS * 3), size = new Float32Array(MAX_WINDOWS);
+      wins.forEach((w, i) => { pos.set(w.pos, i * 3); dir.set(w.dir, i * 3); size[i] = w.size; });
+      const lampPos = new Float32Array(MAX_LAMPS * 3);
+      lamps.forEach((p, i) => lampPos.set(p, i * 3));
+      gl.uniform3fv(loc.winPos, pos);
+      gl.uniform3fv(loc.winDir, dir);
+      gl.uniform1fv(loc.winSize, size);
+      gl.uniform1i(loc.winCount, wins.length);
+      gl.uniform3fv(loc.lampPos, lampPos);
+      gl.uniform1i(loc.lampCount, lamps.length);
+      gl.uniform3fv(loc.ambIn, light.ambIn);
+      gl.uniform3fv(loc.ambOut, light.ambOut);
+      gl.uniform3fv(loc.sunDir, scene.sunDir);
+      gl.uniform3fv(loc.sunCol, light.sun);
+      gl.uniform3fv(loc.winCol, light.win);
+      gl.uniform3fv(loc.lampCol, light.lampOn ? light.lamp : [0, 0, 0]);
+      gl.uniform3fv(loc.fogCol, light.sky);
+      sky = light.sky;
+      lights = true;
+    }
+
+    function bind(name) {
+      const g = groups[name];
+      gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
       gl.enableVertexAttribArray(loc.pos);
       gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 36, 0);
       gl.enableVertexAttribArray(loc.nor);
       gl.vertexAttribPointer(loc.nor, 3, gl.FLOAT, false, 36, 12);
       gl.enableVertexAttribArray(loc.col);
       gl.vertexAttribPointer(loc.col, 3, gl.FLOAT, false, 36, 24);
+      return g.count;
     }
 
-    function draw(mvp) {
+    function drawGroup(name, prim, mode, alpha = 1) {
+      if (!groups[name] || !groups[name].count) return;
+      const count = bind(name);
+      gl.uniform1i(loc.mode, mode);
+      gl.uniform1f(loc.alpha, alpha);
+      gl.drawArrays(prim, 0, count);
+    }
+
+    function draw(mvp, eye) {
+      if (!lights) return;
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(COLORS.sky[0], COLORS.sky[1], COLORS.sky[2], 1);
+      gl.clearColor(sky[0], sky[1], sky[2], 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
       gl.enable(gl.CULL_FACE);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1); // keep edge lines visible on top of faces
       gl.uniformMatrix4fv(loc.mvp, false, new Float32Array(mvp));
+      gl.uniform3fv(loc.cam, eye);
+      gl.uniform1f(loc.pointSize, Math.max(1.5, (window.devicePixelRatio || 1) * 1.6));
 
-      bind(triBuf);
-      gl.uniform1f(loc.lit, 1);
-      gl.drawArrays(gl.TRIANGLES, 0, triCount);
+      drawGroup('outdoor', gl.TRIANGLES, 2);
+      drawGroup('indoor', gl.TRIANGLES, 1);
+      drawGroup('indoorLines', gl.LINES, 1);
+      drawGroup('emissive', gl.TRIANGLES, 0);
+      drawGroup('stars', gl.POINTS, 0);
 
-      bind(lineBuf);
-      gl.uniform1f(loc.lit, 0);
-      gl.drawArrays(gl.LINES, 0, lineCount);
+      // glass last: see-through, both sides, does not hide what is behind it
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
+      drawGroup('glass', gl.TRIANGLES, 0, 0.16);
+      gl.depthMask(true);
     }
 
     return { upload, draw };
@@ -232,24 +260,28 @@
 
   // ---------- viewer ----------
   const $ = (id) => document.getElementById(id);
-  let el, canvas, renderer, hint, crosshair;
+  let el, canvas, renderer, hint, crosshair, heightInput, dayBtn, lampBtn;
   let open = false, mode = 'overview', raf = 0, lastTime = 0;
-  let room = null, rects = [];
-  let userHeight = 170, onHeightChange = null, heightInput;
+  let data = null, room = null, rects = [];
+  let night = false, lampsOn = false;
+  let userHeight = 170, onHeightChange = null;
   const keys = new Set();
-
-  // Eyes are about 7 % below the top of the head; never above the ceiling.
-  const eyeHeight = () => Math.round(clamp(userHeight * 0.93, 20, room.h - 10));
   const orbit = { yaw: 0, pitch: -0.75, dist: 1000 };
   const walker = { x: 0, z: 0, yaw: 0, pitch: 0 };
   let dragging = null;
 
+  // Eyes are about 7 % below the top of the head; never above the ceiling.
+  const eyeHeight = () => Math.round(clamp(userHeight * 0.93, 20, room.h - 10));
+
   function init() {
-    if (el) return true;
+    if (el) return;
     el = $('viewer3d');
     canvas = $('scene3d');
     hint = $('v3dHint');
     crosshair = $('v3dCross');
+    heightInput = $('v3dHeight');
+    dayBtn = $('v3dDay');
+    lampBtn = $('v3dLamps');
     try {
       renderer = createRenderer(canvas);
     } catch (e) {
@@ -260,14 +292,22 @@
     $('v3dOverview').addEventListener('click', () => setMode('overview'));
     $('v3dWalk').addEventListener('click', () => setMode('walk'));
     $('v3dClose').addEventListener('click', close);
+    dayBtn.addEventListener('click', () => {
+      night = !night;
+      lampsOn = night; // lamps come on at night and go off in the morning
+      rebuild();
+    });
+    lampBtn.addEventListener('click', () => {
+      lampsOn = !lampsOn;
+      rebuild();
+    });
 
-    heightInput = $('v3dHeight');
     heightInput.addEventListener('input', () => {
       const v = Number(heightInput.value);
       if (!Number.isInteger(v) || v < MIN_HEIGHT || v > MAX_HEIGHT) return;
       userHeight = v;
       if (mode === 'walk') walker.pitch = gazePitch();
-      updateHint();
+      updateHud();
       if (onHeightChange) onHeightChange(v);
     });
 
@@ -292,13 +332,15 @@
     canvas.addEventListener('wheel', (e) => {
       if (mode !== 'overview') return;
       e.preventDefault();
-      orbit.dist = Math.min(20000, Math.max(80, orbit.dist * Math.exp(e.deltaY * 0.001)));
+      orbit.dist = clamp(orbit.dist * Math.exp(e.deltaY * 0.001), 80, 30000);
     }, { passive: false });
 
     window.addEventListener('keydown', (e) => {
       if (!open) return;
       if (e.key === 'Escape' && !document.pointerLockElement) { close(); return; }
       if (e.target && e.target.tagName === 'INPUT') return; // typing the height, not walking
+      if (e.code === 'KeyN') { dayBtn.click(); return; }
+      if (e.code === 'KeyL') { lampBtn.click(); return; }
       keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
@@ -309,16 +351,15 @@
       // leaving fullscreen (Esc) closes the 3D view
       if (open && !document.fullscreenElement && el.dataset.fullscreen === '1') close();
     });
-    return true;
   }
 
   function look(dx, dy) {
     if (mode === 'overview') {
       orbit.yaw += dx * 0.006;
-      orbit.pitch = Math.min(-0.05, Math.max(-1.55, orbit.pitch - dy * 0.006));
+      orbit.pitch = clamp(orbit.pitch - dy * 0.006, -1.55, -0.05);
     } else {
       walker.yaw += dx * 0.003;
-      walker.pitch = Math.min(1.4, Math.max(-1.4, walker.pitch - dy * 0.003));
+      walker.pitch = clamp(walker.pitch - dy * 0.003, -1.4, 1.4);
     }
   }
 
@@ -327,6 +368,12 @@
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(canvas.clientWidth * dpr);
     canvas.height = Math.round(canvas.clientHeight * dpr);
+  }
+
+  function rebuild() {
+    const scene = Scene3D.build({ ...data, room, night, lampsOn });
+    renderer.upload(scene, { ...LIGHT[night ? 'night' : 'day'], lampOn: lampsOn });
+    updateHud();
   }
 
   // ---------- walking and collisions ----------
@@ -360,12 +407,14 @@
     return clamp(Math.atan2(GAZE_AT - eyeHeight(), dist), -0.7, 0.2);
   }
 
-  function updateHint() {
-    if (mode === 'walk') {
-      hint.textContent = I18n.t('v3d.hintWalk') + ' ' + I18n.t('v3d.eye', { cm: eyeHeight() });
-    } else {
-      hint.textContent = I18n.t('v3d.hintOverview');
-    }
+  function updateHud() {
+    const t = I18n.t;
+    hint.textContent = mode === 'walk'
+      ? t('v3d.hintWalk') + ' ' + t('v3d.eye', { cm: eyeHeight() }) + ' ' + t('v3d.hintLight')
+      : t('v3d.hintOverview') + ' ' + t('v3d.hintLight');
+    dayBtn.textContent = t(night ? 'v3d.night' : 'v3d.day');
+    lampBtn.classList.toggle('active', lampsOn);
+    el.classList.toggle('night', night);
   }
 
   function step(dt) {
@@ -407,15 +456,11 @@
       const y = eyeHeight();
       const cp = Math.cos(walker.pitch);
       eye = [walker.x, y, walker.z];
-      target = [
-        walker.x + cp * Math.sin(walker.yaw),
-        y + Math.sin(walker.pitch),
-        walker.z - cp * Math.cos(walker.yaw),
-      ];
+      target = [walker.x + cp * Math.sin(walker.yaw), y + Math.sin(walker.pitch), walker.z - cp * Math.cos(walker.yaw)];
       near = 5;
     }
-    const proj = perspective(FOV, aspect, near, 60000);
-    renderer.draw(mul(proj, lookAt(eye, target, [0, 1, 0])));
+    const proj = perspective(FOV, aspect, near, 80000);
+    renderer.draw(mul(proj, lookAt(eye, target, [0, 1, 0])), eye);
   }
 
   function setMode(next) {
@@ -426,22 +471,23 @@
     $('v3dOverview').classList.toggle('active', mode === 'overview');
     $('v3dWalk').classList.toggle('active', mode === 'walk');
     crosshair.hidden = mode !== 'walk';
-    updateHint();
+    updateHud();
     canvas.focus();
   }
 
-  function openViewer(data) {
+  function openViewer(input) {
     init();
     if (!renderer) {
       alert(I18n.t('v3d.noWebgl'));
       return;
     }
-    room = { ...data.room };
-    userHeight = data.userHeight || 170;
-    onHeightChange = data.onHeightChange || null;
+    data = { items: input.items, problems: input.problems, windows: input.windows || [] };
+    room = { ...input.room };
+    userHeight = input.userHeight || 170;
+    onHeightChange = input.onHeightChange || null;
     heightInput.value = userHeight;
-    rects =data.items.map((it) => Geometry.footprint(it));
-    renderer.upload(buildScene(room, data.items, data.problems));
+    rects = input.items.map((it) => Geometry.footprint(it));
+    rebuild();
 
     orbit.yaw = 0;
     orbit.pitch = -0.75;

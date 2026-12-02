@@ -16,8 +16,11 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Geometry = api;
 })(typeof self !== 'undefined' ? self : this, function () {
+  const ROTATIONS = [0, 90, 180, 270];
+
+  // At 90° and 270° the item lies across, so width and length swap on the plan.
   function footprint(item, rot = item.rot, x = item.x, y = item.y) {
-    const turned = rot === 90;
+    const turned = rot === 90 || rot === 270;
     return { x, y, w: turned ? item.l : item.w, l: turned ? item.w : item.l };
   }
 
@@ -50,10 +53,12 @@
     return problems;
   }
 
-  /** New {x, y, rot} after turning 90° around the item's centre, snapped to 1 cm. */
-  function rotated(item) {
+  /**
+   * New {x, y, rot} after turning around the item's centre, snapped to 1 cm.
+   * Without `rot` it turns one step of 90° clockwise: 0 → 90 → 180 → 270 → 0.
+   */
+  function rotated(item, rot = ((item.rot || 0) + 90) % 360) {
     const fp = footprint(item);
-    const rot = item.rot === 90 ? 0 : 90;
     const next = footprint(item, rot);
     const cx = fp.x + fp.w / 2;
     const cy = fp.y + fp.l / 2;
@@ -84,7 +89,8 @@
     if (item.h > room.h) return { ok: false, reason: { type: 'height', cm: item.h - room.h } };
 
     const rects = others.filter((o) => o.uid !== item.uid).map((o) => footprint(o));
-    const rots = item.rot === 90 ? [90, 0] : [0, 90];
+    // keep the way the item faces if it fits; otherwise turn it a quarter
+    const rots = [item.rot || 0, ((item.rot || 0) + 90) % 360];
     let bestDepth = Infinity;
     let fitsEmptyRoom = false;
 
@@ -119,5 +125,49 @@
     return { ok: false, reason: { type: 'space', cm: bestDepth } };
   }
 
-  return { footprint, overlapDepth, checkItem, rotated, findPlace };
+  // ---------- windows ----------
+  /*
+   * Window: { id, wall: 'top'|'bottom'|'left'|'right', offset, width, height, sill }.
+   * `offset` is measured along the wall from its start: the left end for the top and
+   * bottom walls, the top end for the left and right walls (as seen on the plan).
+   * `sill` is the height of the window's bottom edge above the floor.
+   */
+  const WALLS = ['top', 'bottom', 'left', 'right'];
+  const MIN_WINDOW = 30;
+
+  function wallLength(room, wall) {
+    return wall === 'top' || wall === 'bottom' ? room.w : room.l;
+  }
+
+  /** Problems: { type: 'winEdge', cm } | { type: 'winCeiling', cm } | { type: 'winOverlap', id }. */
+  function checkWindow(win, room, windows) {
+    const problems = [];
+    const len = wallLength(room, win.wall);
+    if (win.offset < 0) problems.push({ type: 'winEdge', cm: -win.offset });
+    else if (win.offset + win.width > len) problems.push({ type: 'winEdge', cm: win.offset + win.width - len });
+    if (win.sill + win.height > room.h) problems.push({ type: 'winCeiling', cm: win.sill + win.height - room.h });
+    for (const o of windows) {
+      if (o.id === win.id || o.wall !== win.wall) continue;
+      if (Math.min(win.offset + win.width, o.offset + o.width) - Math.max(win.offset, o.offset) > 0) {
+        problems.push({ type: 'winOverlap', id: o.id });
+      }
+    }
+    return problems;
+  }
+
+  /** Shrinks / shifts a window so it fits its wall and the ceiling (used when the room changes). */
+  function clampWindow(win, room) {
+    const len = wallLength(room, win.wall);
+    const width = Math.max(Math.min(MIN_WINDOW, len), Math.min(win.width, len));
+    const height = Math.max(Math.min(MIN_WINDOW, room.h), Math.min(win.height, room.h - 10));
+    const sill = Math.max(0, Math.min(win.sill, room.h - height));
+    const offset = Math.max(0, Math.min(win.offset, len - width));
+    return { ...win, width, height, sill, offset };
+  }
+
+  return {
+    ROTATIONS, WALLS, MIN_WINDOW,
+    footprint, overlapDepth, checkItem, rotated, findPlace,
+    wallLength, checkWindow, clampWindow,
+  };
 });
