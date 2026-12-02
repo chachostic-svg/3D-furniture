@@ -5,7 +5,9 @@ const path = require('path');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const CATALOG_FILE = path.join(__dirname, 'catalog.json');
-const ORDERS_FILE = path.join(__dirname, 'orders.json');
+// On Vercel the project folder is read-only; only /tmp can be written, and it is
+// wiped when the server instance is recycled, so orders there are not kept for long.
+const ORDERS_FILE = process.env.VERCEL ? path.join('/tmp', 'orders.json') : path.join(__dirname, 'orders.json');
 const MAX_CM = 3000;
 
 app.use(express.json({ limit: '100kb' }));
@@ -96,6 +98,11 @@ app.post('/api/orders', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Room planner: http://localhost:${PORT}`);
-});
+// `npm start` runs the server; Vercel imports the app and serves it itself.
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Room planner: http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;

@@ -1,0 +1,5 @@
+# Not needed on the site; orders.json holds clients' contacts and must not be uploaded
+orders.json
+tests
+.claude
+CLAUDE.md
