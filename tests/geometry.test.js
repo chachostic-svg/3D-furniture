@@ -119,3 +119,21 @@ test('clampWindow fits a window into a smaller room', () => {
   assert.equal(w.offset, 200);
   assert.equal(w.sill, 110);
 });
+
+test("'wall' puts the back against a wall with the front into the room", () => {
+  // empty room: top wall, facing down
+  assert.deepEqual(G.findPlace(item('a', 120, 60, 200), room, [], 'wall'), { ok: true, x: 0, y: 0, rot: 0 });
+  // top wall full -> left wall, turned to face right (270°)
+  const top = [item('t', 400, 60, 80, 0, 0)];
+  const r = G.findPlace(item('a', 120, 60, 200), room, top, 'wall');
+  assert.equal(r.rot, 270);
+  assert.equal(r.x, 0);
+});
+
+test("'center' puts the item in the middle of the room", () => {
+  assert.deepEqual(G.findPlace(item('a', 120, 80, 75), room, [], 'center'), { ok: true, x: 140, y: 110, rot: 0 });
+  // middle taken -> still the closest free spot, not the corner
+  const r = G.findPlace(item('c', 45, 50, 90), room, [item('t', 120, 80, 75, 140, 110)], 'center');
+  assert.equal(r.ok, true);
+  assert.ok(Math.hypot(r.x + 22.5 - 200, r.y + 25 - 150) < 100);
+});

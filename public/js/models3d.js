@@ -43,6 +43,23 @@
     }
   }
 
+  // Kitchen base cabinet: plinth, body, doors with knobs, worktop.
+  function kitchenBase(w, l, h, c, box) {
+    const plinth = Math.min(10, h * 0.12);
+    const top = Math.min(4, h * 0.05);
+    box(2, 0, 2, w - 2, plinth, l - 5, DARK);
+    box(0, plinth, 0, w, h - top, l - 2, shade(c, 0.88));
+    const n = w >= 70 ? 2 : 1;
+    const dw = w / n;
+    for (let i = 0; i < n; i++) {
+      const x0 = i * dw + 0.5, x1 = (i + 1) * dw - 0.5;
+      box(x0, plinth + 1, l - 2, x1, h - top - 1, l - 1, c);
+      const hx = n === 2 ? (i === 0 ? x1 - 5 : x0 + 3) : x1 - 6;
+      box(hx, h - top - 14, l - 1, hx + 2, h - top - 4, l, METAL);
+    }
+    box(0, h - top, 0, w, h, l, [0.78, 0.76, 0.72]);                     // worktop
+  }
+
   const models = {
     bed(w, l, h, c, box) {
       const legH = Math.min(8, h * 0.18);
@@ -164,6 +181,157 @@
           k++;
         }
       }
+    },
+
+    // ----- kitchen -----
+    fridge(w, l, h, c, box) {
+      box(0, 0, 0, w, h, l - 2, shade(c, 0.92));
+      const split = h * 0.62;
+      box(1, 2, l - 2, w - 1, split - 0.5, l - 1, c);                    // fridge door
+      box(1, split + 0.5, l - 2, w - 1, h - 1, l - 1, c);                // freezer door
+      box(w - 7, split - 30, l - 1, w - 5, split - 6, l, METAL);
+      box(w - 7, split + 6, l - 1, w - 5, split + 26, l, METAL);
+    },
+
+    stove(w, l, h, c, box) {
+      box(0, 0, 0, w, h - 3, l - 1, c);
+      box(1, h - 3, 1, w - 1, h - 1, l - 1, DARK);                       // hob
+      const r = Math.min(9, w / 7);
+      for (const [fx, fz] of [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]) {
+        box(w * fx - r, h - 1, l * fz - r, w * fx + r, h, l * fz + r, [0.18, 0.18, 0.19]); // burners
+      }
+      box(4, 8, l - 1, w - 4, h * 0.62, l, [0.2, 0.21, 0.23]);           // oven door glass
+      box(6, h * 0.66, l - 1, w - 6, h * 0.66 + 2, l, METAL);            // handle
+      for (let i = 0; i < 4; i++) {                                     // knobs
+        const kx = w * (0.2 + i * 0.2);
+        box(kx - 2, h * 0.8, l - 1, kx + 2, h * 0.8 + 4, l, DARK);
+      }
+    },
+
+    counter(w, l, h, c, box) {
+      kitchenBase(w, l, h, c, box);
+    },
+
+    sink(w, l, h, c, box) {
+      kitchenBase(w, l, h, c, box);
+      box(w * 0.15, h - 0.5, l * 0.22, w * 0.85, h, l * 0.8, METAL);      // basin
+      box(w * 0.2, h - 0.2, l * 0.27, w * 0.8, h, l * 0.75, [0.42, 0.44, 0.47]);
+      box(w / 2 - 2, h - 0.5, l * 0.05, w / 2 + 2, h, l * 0.2, METAL);    // tap (flat, stays in size)
+    },
+
+    diningTable(w, l, h, c, box) {
+      const top = clamp(h * 0.05, 2, 4);
+      box(0, h - top, 0, w, h, l, c);
+      box(4, h - top - 8, 4, w - 4, h - top, 6, shade(c, 0.8));          // apron
+      box(4, h - top - 8, l - 6, w - 4, h - top, l - 4, shade(c, 0.8));
+      legs(box, w, l, h - top, 6, 4, shade(c, 0.7));
+    },
+
+    // ----- living room -----
+    coffeeTable(w, l, h, c, box) {
+      const top = clamp(h * 0.08, 2, 4);
+      box(0, h - top, 0, w, h, l, c);
+      legs(box, w, l, h - top, 4, 3, shade(c, 0.6));
+      if (h > 30) box(4, h * 0.25, 4, w - 4, h * 0.25 + 2, l - 4, shade(c, 0.85)); // lower shelf
+    },
+
+    tvStand(w, l, h, c, box) {
+      const legH = Math.min(6, h * 0.12);
+      legs(box, w, l, legH, 4, 3, DARK);
+      box(0, legH, 0, w, h, l - 2, shade(c, 0.9));
+      const n = w >= 120 ? 3 : 2;
+      const dw = w / n;
+      for (let i = 0; i < n; i++) {
+        const x0 = i * dw + 1, x1 = (i + 1) * dw - 1;
+        if (i === Math.floor(n / 2)) {
+          box(x0, legH + 2, l - 2, x1, h - 2, l - 1, [0.22, 0.22, 0.24]); // open shelf with a box
+        } else {
+          box(x0, legH + 2, l - 2, x1, h - 2, l - 1, c);
+          box((x0 + x1) / 2 - 6, h - 8, l - 1, (x0 + x1) / 2 + 6, h - 6, l, METAL);
+        }
+      }
+    },
+
+    // ----- bathroom and toilet -----
+    bathtub(w, l, h, c, box) {
+      const t = Math.min(8, w / 8, l / 6);
+      const inner = shade(c, 0.93);
+      box(0, 0, 0, w, h * 0.35, l, c);                                   // bottom
+      box(0, h * 0.35, 0, w, h, t, c);                                   // back rim
+      box(0, h * 0.35, l - t, w, h, l, c);                               // front side
+      box(0, h * 0.35, t, t * 1.6, h, l - t, c);                         // end with the tap
+      box(w - t, h * 0.35, t, w, h, l - t, c);
+      box(t * 1.6, h * 0.35, t, w - t, h * 0.35 + 1, l - t, inner);      // inside floor
+      box(t * 0.3, h - 1, l / 2 - 3, t * 1.4, h, l / 2 + 3, METAL);      // tap
+    },
+
+    shower(w, l, h, c, box) {
+      const tray = Math.min(14, h * 0.08);
+      box(0, 0, 0, w, tray, l, c);
+      box(0, tray, 0, w, h, 2, shade(c, 0.94));                          // back panel
+      box(0, tray, 2, 2, h, l, shade(c, 0.94));                          // side panel
+      const post = [0.75, 0.78, 0.82];
+      box(w - 3, tray, l - 3, w, h, l, post);                            // glass frame posts
+      box(w - 3, tray, 2, w, h, 5, post);
+      box(2, tray, l - 3, 5, h, l, post);
+      box(2, h - 3, l - 3, w, h, l, post);                               // top rails
+      box(w - 3, h - 3, 2, w, h, l, post);
+      box(w * 0.45, h - 30, 2, w * 0.55, h - 26, 14, METAL);              // shower head
+    },
+
+    washbasin(w, l, h, c, box) {
+      const legH = Math.min(8, h * 0.1);
+      box(2, 0, 2, w - 2, legH, l - 4, DARK);
+      box(0, legH, 0, w, h - 6, l - 2, c);
+      box(1, legH + 2, l - 2, w - 1, h - 8, l - 1, shade(c, 1.05));      // door
+      box(w / 2 - 6, h - 14, l - 1, w / 2 + 6, h - 12, l, METAL);
+      box(0, h - 6, 0, w, h - 1, l, WHITE);                              // countertop basin
+      box(w * 0.18, h - 1, l * 0.3, w * 0.82, h, l * 0.85, shade(WHITE, 0.9));
+      box(w / 2 - 2, h - 1, l * 0.08, w / 2 + 2, h, l * 0.26, METAL);    // tap
+    },
+
+    washer(w, l, h, c, box) {
+      box(0, 0, 0, w, h, l - 1, c);
+      box(1, h * 0.86, l - 1, w - 1, h - 1, l, shade(c, 0.9));           // control panel
+      const s = Math.min(w * 0.62, h * 0.55);
+      const cx = w / 2, cy = h * 0.45;
+      box(cx - s / 2, cy - s / 2, l - 1, cx + s / 2, cy + s / 2, l, METAL);                       // door ring
+      box(cx - s * 0.38, cy - s * 0.38, l - 1, cx + s * 0.38, cy + s * 0.38, l, [0.25, 0.3, 0.36]); // glass
+    },
+
+    toilet(w, l, h, c, box) {
+      box(w * 0.22, 0, l * 0.35, w * 0.78, h * 0.42, l * 0.85, c);       // foot
+      box(w * 0.04, h * 0.32, l * 0.3, w * 0.96, h * 0.5, l, c);         // bowl
+      box(w * 0.06, h * 0.5, l * 0.32, w * 0.94, h * 0.53, l - 1, shade(c, 0.9)); // seat
+      box(0, h * 0.5, 0, w, h, l * 0.28, c);                             // tank
+      box(w / 2 - 3, h - 0.5, l * 0.08, w / 2 + 3, h, l * 0.2, METAL);    // flush button
+    },
+
+    // ----- balcony, hallway, kids -----
+    plant(w, l, h, c, box) {
+      const potH = Math.min(h * 0.32, 40);
+      box(w * 0.15, 0, l * 0.15, w * 0.85, potH, l * 0.85, c);           // pot
+      box(w * 0.18, potH - 2, l * 0.18, w * 0.82, potH, l * 0.82, [0.33, 0.24, 0.17]); // soil
+      const greens = [[0.24, 0.52, 0.25], [0.3, 0.6, 0.28], [0.36, 0.66, 0.3]];
+      const layers = 4;
+      for (let i = 0; i < layers; i++) {
+        const k = 1 - i * 0.18;
+        const y0 = potH + ((h - potH) * i) / layers, y1 = potH + ((h - potH) * (i + 1)) / layers;
+        box(w * (0.5 - 0.5 * k), y0, l * (0.5 - 0.5 * k), w * (0.5 + 0.5 * k), y1, l * (0.5 + 0.5 * k), greens[i % 3]);
+      }
+    },
+
+    bench(w, l, h, c, box) {
+      const seat = Math.min(6, h * 0.15);
+      box(0, h - seat, 0, w, h, l, shade(c, 1.1));                        // cushion
+      legs(box, w, l, h - seat, 4, 1, shade(c, 0.6));
+      box(3, h * 0.3, 3, w - 3, h * 0.3 + 2, l - 3, c);                  // shoe shelf
+    },
+
+    chest(w, l, h, c, box) {
+      box(0, 0, 0, w, h * 0.82, l, c);
+      box(-0, h * 0.82, 0, w, h, l, shade(c, 0.8));                      // lid
+      box(w / 2 - 6, h * 0.65, l - 0.1, w / 2 + 6, h * 0.75, l, METAL);
     },
 
     custom(w, l, h, c, box) {

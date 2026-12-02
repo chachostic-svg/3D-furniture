@@ -39,6 +39,7 @@ function validateOrder(body) {
     if (!Number.isInteger(it.x) || !Number.isInteger(it.y)) return 'bad_items';
     if (![0, 90, 180, 270].includes(it.rot)) return 'bad_items';
   }
+  if (body.roomType != null && (typeof body.roomType !== 'string' || !/^[a-z]{1,30}$/i.test(body.roomType))) return 'bad_room_type';
   if (body.windows != null) {
     if (!Array.isArray(body.windows) || body.windows.length > 20) return 'bad_windows';
     for (const w of body.windows) {
@@ -81,6 +82,7 @@ app.post('/api/orders', async (req, res) => {
     name: b.name.trim(),
     phone: b.phone.trim(),
     comment: (b.comment || '').trim(),
+    roomType: b.roomType || null,
     room: { w: b.room.w, l: b.room.l, h: b.room.h },
     items: b.items.map((it) => ({ name: it.name.trim(), w: it.w, l: it.l, h: it.h, x: it.x, y: it.y, rot: it.rot })),
     windows: (b.windows || []).map((w) => ({ wall: w.wall, offset: w.offset, width: w.width, height: w.height, sill: w.sill })),

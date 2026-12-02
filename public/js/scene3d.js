@@ -5,10 +5,10 @@
  *
  * Axes: plan x → X, plan y → Z, height → Y. Units: cm. The floor is at y = 0.
  *
- * Scene3D.build({ room, items, problems, windows, night, lampsOn }) returns
- *   { indoor, outdoor, emissive, glass, stars, lights: { windows, lamps }, sunDir }
- * where indoor/outdoor/emissive/glass are meshes { tri: [], lines: [] } of
- * interleaved floats: position(3), normal(3), colour(3).
+ * Scene3D.buildOutdoor({ room, night })  → { outdoor, sky, stars, sunDir }
+ * Scene3D.buildIndoor({ room, items, problems, windows, lampsOn, floor, wall })
+ *                                        → { indoor, bulbs, glass, lights: { windows, lamps } }
+ * Meshes are { tri: [], lines: [] } of interleaved floats: position(3), normal(3), colour(3).
  */
 (function () {
   const C = {
@@ -159,13 +159,14 @@
       Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2]), color, edge);
   }
 
-  function buildRoom(indoor, glass, room, windows) {
+  function buildRoom(indoor, glass, room, windows, floorColor, wallColor) {
     const { w, l, h } = room;
     const P = (x, y, z) => [x, y, z];
-    indoor.quad(P(0, 0, 0), P(w, 0, 0), P(w, 0, l), P(0, 0, l), [0, 1, 0], C.floor);
+    indoor.quad(P(0, 0, 0), P(w, 0, 0), P(w, 0, l), P(0, 0, l), [0, 1, 0], floorColor);
     indoor.quad(P(0, h, 0), P(w, h, 0), P(w, h, l), P(0, h, l), [0, -1, 0], C.ceiling);
-    for (let x = 50; x < w; x += 50) indoor.line(P(x, 0.3, 0), P(x, 0.3, l), C.grid);
-    for (let z = 50; z < l; z += 50) indoor.line(P(0, 0.3, z), P(w, 0.3, z), C.grid);
+    const grid = shadeColor(floorColor, 0.84);
+    for (let x = 50; x < w; x += 50) indoor.line(P(x, 0.3, 0), P(x, 0.3, l), grid);
+    for (let z = 50; z < l; z += 50) indoor.line(P(0, 0.3, z), P(w, 0.3, z), grid);
 
     const lights = [];
     for (const wall of Geometry.WALLS) {
@@ -176,12 +177,12 @@
       let u = 0;
       for (const win of wins) {
         const u0 = win.offset, u1 = win.offset + win.width;
-        wallRect(indoor, f, u, u0, 0, h, C.wall);
-        wallRect(indoor, f, u0, u1, 0, win.sill, C.wall);
-        wallRect(indoor, f, u0, u1, win.sill + win.height, h, C.wall);
+        wallRect(indoor, f, u, u0, 0, h, wallColor);
+        wallRect(indoor, f, u0, u1, 0, win.sill, wallColor);
+        wallRect(indoor, f, u0, u1, win.sill + win.height, h, wallColor);
         u = u1;
       }
-      wallRect(indoor, f, u, len, 0, h, C.wall);
+      wallRect(indoor, f, u, len, 0, h, wallColor);
 
       for (const win of wins) {
         const u0 = win.offset, u1 = win.offset + win.width;
@@ -412,21 +413,25 @@
     return out;
   }
 
-  function build({ room, items, problems, windows, night, lampsOn }) {
-    const indoor = createMesh(), outdoor = createMesh(), emissive = createMesh(), glass = createMesh();
-    const windowLights = buildRoom(indoor, glass, room, windows);
-    const lamps = buildLamps(indoor, emissive, room, lampsOn);
-    buildFurniture(indoor, items, problems);
+  /*
+   * The outside depends only on the room size and the time of day, so the viewer
+   * builds it once and reuses it; the inside is rebuilt whenever the plan changes.
+   */
+  function buildOutdoor({ room, night }) {
+    const outdoor = createMesh(), sky = createMesh();
     buildLandscape(outdoor, room);
-    if (night) skyDisc(emissive, room, MOON_DIR, 700, C.moon);
-    else skyDisc(emissive, room, SUN_DIR, 1100, C.sun);
-    return {
-      indoor, outdoor, emissive, glass,
-      stars: night ? buildStars(room) : [],
-      lights: { windows: windowLights, lamps },
-      sunDir: night ? MOON_DIR : SUN_DIR,
-    };
+    if (night) skyDisc(sky, room, MOON_DIR, 700, C.moon);
+    else skyDisc(sky, room, SUN_DIR, 1100, C.sun);
+    return { outdoor, sky, stars: night ? buildStars(room) : [], sunDir: night ? MOON_DIR : SUN_DIR };
   }
 
-  window.Scene3D = { build, terrainHeight };
+  function buildIndoor({ room, items, problems, windows, lampsOn, floor, wall }) {
+    const indoor = createMesh(), bulbs = createMesh(), glass = createMesh();
+    const windowLights = buildRoom(indoor, glass, room, windows, floor ? hexColor(floor) : C.floor, wall ? hexColor(wall) : C.wall);
+    const lamps = buildLamps(indoor, bulbs, room, lampsOn);
+    buildFurniture(indoor, items, problems);
+    return { indoor, bulbs, glass, lights: { windows: windowLights, lamps } };
+  }
+
+  window.Scene3D = { buildOutdoor, buildIndoor, terrainHeight };
 })();

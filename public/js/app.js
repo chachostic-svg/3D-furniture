@@ -14,13 +14,20 @@
     windows: [{ id: 1, wall: 'top', offset: 130, width: 140, height: 140, sill: 85 }],
     selectedWindowId: null,
     windowProblems: new Map(), // id -> problem[]
+    roomType: 'living',  // decides which furniture the catalogue offers
   };
   let nextWinId = 2;
   try {
     const h = Number(localStorage.getItem('userHeight'));
     if (Number.isInteger(h) && h >= 50 && h <= 250) state.userHeight = h;
   } catch { /* storage unavailable */ }
-  let catalog = [];
+  let catalog = [];     // furniture items from catalog.json
+  let roomTypes = [];   // room types with their basic sets
+  let view = 'plan';    // 'plan' | '3d' | 'split'
+  try {
+    const v = localStorage.getItem('view');
+    if (v === 'plan' || v === '3d' || v === 'split') view = v;
+  } catch { /* storage unavailable */ }
   let nextUid = 1;
   let message = null;   // { kind: 'ok'|'error', build: () => string } — rebuilt on language change
 
@@ -110,6 +117,38 @@
     renderSelected();
     renderWindows();
     planner.draw();
+    sync3d();
+  }
+
+  // ---------- 3D view next to / instead of the plan ----------
+
+  const roomTypeOf = () => roomTypes.find((r) => r.id === state.roomType) || null;
+
+  function viewData() {
+    const rt = roomTypeOf();
+    return {
+      room: state.room,
+      items: state.items,
+      problems: state.problems,
+      windows: state.windows.filter((w) => !state.windowProblems.has(w.id)),
+      floor: rt && rt.floor,
+      wall: rt && rt.wall,
+      userHeight: state.userHeight,
+      onHeightChange: setUserHeight,
+    };
+  }
+
+  function sync3d() {
+    if (view !== 'plan' && Viewer3D.isShown()) Viewer3D.update(viewData());
+  }
+
+  function setView(next) {
+    view = next;
+    try { localStorage.setItem('view', view); } catch { /* ignore */ }
+    $('views').dataset.view = view;
+    document.querySelectorAll('.viewSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    if (view === 'plan') Viewer3D.hide();
+    else Viewer3D.show(viewData());
   }
 
   // ---------- rendering of side panels ----------
@@ -117,7 +156,7 @@
   function renderCatalog() {
     const keep = catalogSelect.value;
     catalogSelect.innerHTML = '';
-    for (const c of catalog) {
+    for (const c of catalog.filter((x) => x.rooms.includes(state.roomType))) {
       const o = document.createElement('option');
       o.value = c.id;
       o.textContent = `${nameOf(c.name)} — ${c.w}×${c.l}×${c.h}`;
@@ -127,7 +166,19 @@
     custom.value = 'custom';
     custom.textContent = t('custom');
     catalogSelect.append(custom);
-    if (keep) catalogSelect.value = keep;
+    if (keep && [...catalogSelect.options].some((o) => o.value === keep)) catalogSelect.value = keep;
+  }
+
+  function renderRoomTypes() {
+    const sel = $('roomType');
+    sel.innerHTML = '';
+    for (const r of roomTypes) {
+      const o = document.createElement('option');
+      o.value = r.id;
+      o.textContent = nameOf(r.name);
+      sel.append(o);
+    }
+    sel.value = state.roomType;
   }
 
   function fillAddForm() {
@@ -405,16 +456,18 @@
     const itemName = c && name === nameOf(c.name) && sizes.w === c.w && sizes.l === c.l && sizes.h === c.h ? c.name : name;
     const item = {
       uid: nextUid++,
-      kind: c ? c.id : 'custom', // which 3D model to build
+      kind: c ? c.model || c.id : 'custom', // which 3D model to build
+      place: c ? c.place || 'corner' : 'corner', // where "find a place" prefers to put it
       name: itemName,
       ...sizes,
       x: 0, y: 0, rot: 0,
       color: c ? c.color : CUSTOM_COLORS[(nextUid - 2) % CUSTOM_COLORS.length],
     };
-    const res = Geometry.findPlace(item, state.room, state.items);
+    const res = Geometry.findPlace(item, state.room, state.items, item.place);
     if (!res.ok) return say('error', () => noPlaceText(item, res.reason));
 
     Object.assign(item, { x: res.x, y: res.y, rot: res.rot });
+    faceTable(item);
     remember(item);
     state.items.push(item);
     state.selectedUid = item.uid;
@@ -455,7 +508,7 @@
   }
 
   function findPlaceFor(item) {
-    const res = Geometry.findPlace(item, state.room, state.items);
+    const res = Geometry.findPlace(item, state.room, state.items, item.place);
     if (!res.ok) {
       update();
       return say('error', () => noPlaceText(item, res.reason));
@@ -471,6 +524,74 @@
     if (state.selectedUid === item.uid) state.selectedUid = null;
     update();
     summarize();
+  }
+
+  const TABLE_KINDS = ['diningTable', 'coffeeTable', 'desk'];
+  const FRONT = { 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] };
+
+  /*
+   * A chair should face its table (or the middle of the room): of the four turns
+   * around its centre that still fit, take the one looking most towards it.
+   */
+  function faceTable(item) {
+    if (item.kind !== 'chair') return;
+    const fp = Geometry.footprint(item);
+    const cx = fp.x + fp.w / 2, cy = fp.y + fp.l / 2;
+    let tx = state.room.w / 2, ty = state.room.l / 2, best = Infinity;
+    for (const o of state.items) {
+      if (o === item || !TABLE_KINDS.includes(o.kind)) continue;
+      const ofp = Geometry.footprint(o);
+      const ox = ofp.x + ofp.w / 2, oy = ofp.y + ofp.l / 2;
+      const d = Math.hypot(ox - cx, oy - cy);
+      if (d < best) { best = d; tx = ox; ty = oy; }
+    }
+    const dot = (r) => FRONT[r][0] * (tx - cx) + FRONT[r][1] * (ty - cy);
+    let pick = null;
+    for (const r of Geometry.ROTATIONS) {
+      const base = r === item.rot ? { x: item.x, y: item.y, rot: r } : Geometry.rotated(item, r);
+      // after turning, it may need to back off a little from the table
+      for (let back = 0; back <= 15; back++) {
+        const next = { x: base.x - FRONT[r][0] * back, y: base.y - FRONT[r][1] * back, rot: r };
+        if (Geometry.checkItem(item, state.room, state.items, next).length) continue;
+        if (!pick || dot(r) > dot(pick.rot)) pick = next;
+        break;
+      }
+    }
+    if (pick) Object.assign(item, pick);
+  }
+
+  /*
+   * Puts the basic furniture of the chosen room type into the room: wall pieces
+   * first (big ones first), then tables and chairs towards the middle.
+   */
+  function addBasicSet() {
+    const rt = roomTypeOf();
+    if (!rt) return;
+    if (state.items.length && !window.confirm(t('basicSet.confirm'))) return;
+    state.items = [];
+    state.selectedUid = null;
+    const order = rt.basic
+      .map((id) => catalog.find((c) => c.id === id))
+      .filter(Boolean)
+      .sort((a, b) => (a.place === 'center') - (b.place === 'center') || b.w * b.l - a.w * a.l);
+    const missed = [];
+    for (const c of order) {
+      const item = {
+        uid: nextUid++, kind: c.model || c.id, place: c.place || 'corner', name: c.name,
+        w: c.w, l: c.l, h: c.h, x: 0, y: 0, rot: 0, color: c.color,
+      };
+      const res = Geometry.findPlace(item, state.room, state.items, item.place);
+      if (!res.ok) { missed.push({ item, reason: res.reason }); continue; }
+      Object.assign(item, { x: res.x, y: res.y, rot: res.rot });
+      faceTable(item);
+      remember(item);
+      state.items.push(item);
+    }
+    update();
+    const placed = order.length - missed.length;
+    if (!missed.length) return say('ok', () => t('ok.basicSet', { n: placed, room: nameOf(rt.name) }));
+    say('error', () => t('err.basicSet', { n: placed, total: order.length }) + ' '
+      + missed.map((m) => noPlaceText(m.item, m.reason)).join(' '));
   }
 
   // After a change: show what is still wrong, or that everything fits.
@@ -495,6 +616,7 @@
       else state.problems.delete(item.uid);
       if (probs.length) say('error', () => t('err.item', { name: label(item), reasons: problemsText(probs) }));
       else say(null);
+      sync3d();
     },
     onDrop(item) {
       const probs = placeProblems(Geometry.checkItem(item, state.room, state.items));
@@ -517,6 +639,7 @@
       win.offset = next.offset;
       recheck();
       renderWindows();
+      sync3d();
     },
     onWindowDrop(win) {
       update();
@@ -593,20 +716,20 @@
   $('findBtn').addEventListener('click', () => { const it = selected(); if (it) findPlaceFor(it); });
   $('removeBtn').addEventListener('click', () => { const it = selected(); if (it) removeItem(it); });
 
-  $('view3dBtn').addEventListener('click', () => {
-    recheck();
-    Viewer3D.open({
-      room: state.room,
-      items: state.items,
-      problems: state.problems,
-      windows: state.windows.filter((w) => !state.windowProblems.has(w.id)),
-      userHeight: state.userHeight,
-      onHeightChange: setUserHeight,
-    });
+  document.querySelectorAll('.viewSwitch button').forEach((b) => {
+    b.addEventListener('click', () => setView(b.dataset.view));
+  });
+  $('basicSetBtn').addEventListener('click', addBasicSet);
+  $('roomType').addEventListener('change', (e) => {
+    state.roomType = e.target.value;
+    renderCatalog();
+    fillAddForm();
+    update();
+    say('ok', () => t('ok.roomType', { room: nameOf(roomTypeOf().name) }));
   });
 
   document.addEventListener('keydown', (e) => {
-    if (Viewer3D.isOpen()) return; // keys belong to the 3D walk
+    if (Viewer3D.hasKeys()) return; // keys belong to the 3D view while it has focus
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (planner.isDragging()) return;
@@ -641,9 +764,11 @@
     I18n.setLang(I18n.lang === 'ru' ? 'en' : 'ru');
     const c = catalog.find((x) => x.id === catalogSelect.value);
     renderCatalog();
+    renderRoomTypes();
     if (c) addForm.elements.name.value = nameOf(c.name);
     update();
     renderMessage();
+    Viewer3D.refreshTexts();
   });
 
   orderForm.addEventListener('submit', async (e) => {
@@ -664,6 +789,7 @@
         body: JSON.stringify({
           name, phone,
           comment: f.comment.value.trim(),
+          roomType: state.roomType,
           room: state.room,
           items: state.items.map((i) => ({ name: label(i), w: i.w, l: i.l, h: i.h, x: i.x, y: i.y, rot: i.rot })),
           windows: state.windows.map(({ wall, offset, width, height, sill }) => ({ wall, offset, width, height, sill })),
@@ -684,12 +810,16 @@
 
   I18n.apply();
   update();
+  setView(view);
   fetch('/api/catalog')
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-    .then((list) => {
-      catalog = list;
+    .then((data) => {
+      catalog = data.items;
+      roomTypes = data.roomTypes;
+      renderRoomTypes();
       renderCatalog();
       fillAddForm();
+      update();
     })
     .catch(() => {
       renderCatalog();

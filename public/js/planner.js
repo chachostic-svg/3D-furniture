@@ -105,14 +105,7 @@
 
       // "front" mark: a short line on the side the item faces
       // (0° — bottom, 90° — left, 180° — top, 270° — right; each step turns clockwise)
-      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      if (item.rot === 90) { ctx.moveTo(x + 3, y + h * 0.3); ctx.lineTo(x + 3, y + h * 0.7); }
-      else if (item.rot === 180) { ctx.moveTo(x + w * 0.3, y + 3); ctx.lineTo(x + w * 0.7, y + 3); }
-      else if (item.rot === 270) { ctx.moveTo(x + w - 3, y + h * 0.3); ctx.lineTo(x + w - 3, y + h * 0.7); }
-      else { ctx.moveTo(x + w * 0.3, y + h - 3); ctx.lineTo(x + w * 0.7, y + h - 3); }
-      ctx.stroke();
+      drawFront(item, x, y, w, h, bad);
 
       // label, clipped to the item
       ctx.save();
@@ -176,6 +169,44 @@
         if (s.horizontal) return Math.abs(py - s.y0) <= near && px >= s.x0 && px <= s.x1;
         return Math.abs(px - s.x0) <= near && py >= s.y0 && py <= s.y1;
       }) || null;
+    }
+
+    /*
+     * Shows which way the item faces: a thick line along its front edge and an
+     * arrow from the middle towards the front (0° — down, 90° — left, 180° — up, 270° — right).
+     */
+    function drawFront(item, x, y, w, h, bad) {
+      const dir = { 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] }[item.rot || 0];
+      const color = bad ? '#7f1010' : 'rgba(40, 32, 24, 0.75)';
+      // front edge
+      const inset = 2.5;
+      let ax, ay, bx, by;
+      if (dir[1] === 1) { ax = x + w * 0.15; bx = x + w * 0.85; ay = by = y + h - inset; }
+      else if (dir[1] === -1) { ax = x + w * 0.15; bx = x + w * 0.85; ay = by = y + inset; }
+      else if (dir[0] === -1) { ay = y + h * 0.15; by = y + h * 0.85; ax = bx = x + inset; }
+      else { ay = y + h * 0.15; by = y + h * 0.85; ax = bx = x + w - inset; }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+
+      // arrow pointing out of the front, placed between the label and the front edge
+      const size = Math.max(5, Math.min(10, Math.min(w, h) * 0.18));
+      const cx = x + w / 2, cy = y + h / 2;
+      const reach = (dir[0] ? w : h) / 2 - inset - 3;          // centre → front edge
+      const tipX = cx + dir[0] * reach, tipY = cy + dir[1] * reach;
+      const baseX = tipX - dir[0] * size * 1.3, baseY = tipY - dir[1] * size * 1.3;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(baseX - dir[1] * size, baseY + dir[0] * size);
+      ctx.lineTo(baseX + dir[1] * size, baseY - dir[0] * size);
+      ctx.closePath();
+      ctx.fill();
     }
 
     function requestDraw() {

@@ -20,6 +20,7 @@
       <section class="card">
         <h2 data-i18n="room">Комната</h2>
         <form id="roomForm" class="grid3" novalidate>
+          <label class="full"><span data-i18n="roomType">Тип комнаты</span><select id="roomType" name="roomType"></select></label>
           <label><span data-i18n="width">Ширина, см</span><input name="w" type="number" min="1" max="3000" step="1" value="400" required></label>
           <label><span data-i18n="length">Длина, см</span><input name="l" type="number" min="1" max="3000" step="1" value="300" required></label>
           <label><span data-i18n="height">Высота, см</span><input name="h" type="number" min="1" max="3000" step="1" value="260" required></label>
@@ -47,6 +48,7 @@
           </div>
           <button type="submit" class="full" data-i18n="add">Добавить</button>
         </form>
+        <button type="button" id="basicSetBtn" class="ghost full basicSet" data-i18n="basicSet">Базовый набор мебели</button>
       </section>
 
       <section class="card" id="selectedCard" hidden>
@@ -88,32 +90,34 @@
 
     <section class="plan">
       <div id="message" class="message" role="status" aria-live="polite"></div>
-      <div class="canvasWrap"><canvas id="plan"></canvas></div>
-      <div class="planBar">
-        <p class="muted small" data-i18n="hint">Перетаскивайте мебель мышью.</p>
-        <button type="button" id="view3dBtn" data-i18n="view3d">3D-вид</button>
+      <div class="viewSwitch" role="group" data-i18n-aria="view.label">
+        <button type="button" data-view="plan" data-i18n="view.plan">План</button>
+        <button type="button" data-view="3d" data-i18n="view.3d">3D</button>
+        <button type="button" data-view="split" data-i18n="view.split">План + 3D</button>
       </div>
+      <div id="views" class="views" data-view="plan">
+        <div class="canvasWrap planPane"><canvas id="plan"></canvas></div>
+        <div id="viewer3d" class="viewer">
+          <canvas id="scene3d" tabindex="0"></canvas>
+          <div class="hud">
+            <div class="hudBar">
+              <button type="button" id="v3dOverview" class="small" data-i18n="v3d.overview">Обзор</button>
+              <button type="button" id="v3dWalk" class="small" data-i18n="v3d.walk">Войти в комнату</button>
+              <button type="button" id="v3dDay" class="small" data-i18n="v3d.day">☀ День</button>
+              <button type="button" id="v3dLamps" class="small" data-i18n="v3d.lamps">Лампы</button>
+              <label class="hudField"><span data-i18n="v3d.height">Рост, см</span><input id="v3dHeight" type="number" min="50" max="250" step="1"></label>
+              <button type="button" id="v3dFull" class="small" data-i18n="v3d.full">⛶ На весь экран</button>
+            </div>
+            <p id="v3dHint" class="hudHint"></p>
+          </div>
+          <div id="v3dCross" class="crosshair" hidden></div>
+        </div>
+      </div>
+      <p class="muted small planHint" data-i18n="hint">Перетаскивайте мебель мышью.</p>
       <h2 data-i18n="onPlan">На плане</h2>
       <ul id="itemList" class="items"></ul>
     </section>
   </main>
-
-  <div id="viewer3d" class="viewer" hidden>
-    <canvas id="scene3d" tabindex="0"></canvas>
-    <div class="hud">
-      <div class="hudBar">
-        <strong data-i18n="view3d">3D-вид</strong>
-        <button type="button" id="v3dOverview" class="small" data-i18n="v3d.overview">Обзор</button>
-        <button type="button" id="v3dWalk" class="small" data-i18n="v3d.walk">Войти в комнату</button>
-        <button type="button" id="v3dDay" class="small" data-i18n="v3d.day">☀ День</button>
-        <button type="button" id="v3dLamps" class="small" data-i18n="v3d.lamps">Лампы</button>
-        <label class="hudField"><span data-i18n="v3d.height">Рост, см</span><input id="v3dHeight" type="number" min="50" max="250" step="1"></label>
-        <button type="button" id="v3dClose" class="small danger" data-i18n="v3d.close">Закрыть</button>
-      </div>
-      <p id="v3dHint" class="hudHint"></p>
-    </div>
-    <div id="v3dCross" class="crosshair" hidden></div>
-  </div>
 
   <script src="js/i18n.js"></script>
   <script src="js/geometry.js"></script>

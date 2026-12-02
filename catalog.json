@@ -1,10 +1,65 @@
-[
-  { "id": "bed",        "name": { "ru": "Кровать двуспальная", "en": "Double bed" },     "w": 160, "l": 200, "h": 45,  "color": "#a7c7e7" },
-  { "id": "sofa",       "name": { "ru": "Диван",               "en": "Sofa" },           "w": 220, "l": 95,  "h": 85,  "color": "#c3b1e1" },
-  { "id": "wardrobe",   "name": { "ru": "Шкаф",                "en": "Wardrobe" },       "w": 120, "l": 60,  "h": 220, "color": "#d2b48c" },
-  { "id": "desk",       "name": { "ru": "Стол письменный",     "en": "Desk" },           "w": 120, "l": 70,  "h": 75,  "color": "#b5d8a6" },
-  { "id": "chair",      "name": { "ru": "Стул",                "en": "Chair" },          "w": 45,  "l": 50,  "h": 90,  "color": "#f4c7a1" },
-  { "id": "nightstand", "name": { "ru": "Тумба прикроватная",  "en": "Nightstand" },     "w": 45,  "l": 40,  "h": 55,  "color": "#e8d8a8" },
-  { "id": "dresser",    "name": { "ru": "Комод",               "en": "Dresser" },        "w": 100, "l": 45,  "h": 85,  "color": "#e3b8b8" },
-  { "id": "shelf",      "name": { "ru": "Стеллаж",             "en": "Bookshelf" },      "w": 80,  "l": 35,  "h": 200, "color": "#bcd4d6" }
-]
+{
+  "roomTypes": [
+    { "id": "living",   "name": { "ru": "Зал / гостиная", "en": "Living room" }, "floor": "#c9ad85",
+      "basic": ["sofa", "armchair", "coffeeTable", "tvStand", "shelf"] },
+    { "id": "bedroom",  "name": { "ru": "Спальня",        "en": "Bedroom" },     "floor": "#c9ad85",
+      "basic": ["bed", "nightstand", "nightstand", "wardrobe", "dresser"] },
+    { "id": "kids",     "name": { "ru": "Детская",        "en": "Kids' room" },  "floor": "#d6bf98",
+      "basic": ["singleBed", "kidsDesk", "kidsChair", "kidsWardrobe", "toyBox"] },
+    { "id": "kitchen",  "name": { "ru": "Кухня",          "en": "Kitchen" },     "floor": "#d8d4cc",
+      "basic": ["fridge", "kitchenSink", "stove", "kitchenCabinet", "diningTable", "chair", "chair"] },
+    { "id": "bathroom", "name": { "ru": "Ванная",         "en": "Bathroom" },    "floor": "#dfe6ea", "wall": "#eef3f5",
+      "basic": ["bathtub", "washbasin", "washer", "bathCabinet"] },
+    { "id": "toilet",   "name": { "ru": "Туалет",         "en": "Toilet" },      "floor": "#dfe6ea", "wall": "#eef3f5",
+      "basic": ["toiletBowl", "smallBasin"] },
+    { "id": "balcony",  "name": { "ru": "Балкон",         "en": "Balcony" },     "floor": "#c2ab8c",
+      "basic": ["balconyTable", "chair", "chair", "plant", "balconyCabinet"] },
+    { "id": "office",   "name": { "ru": "Кабинет",        "en": "Study" },       "floor": "#b99a72",
+      "basic": ["desk", "chair", "shelf", "fileCabinet", "armchair"] },
+    { "id": "hallway",  "name": { "ru": "Прихожая",       "en": "Hallway" },     "floor": "#cfc2ad",
+      "basic": ["hallWardrobe", "shoeCabinet", "bench"] }
+  ],
+  "items": [
+    { "id": "bed",            "model": "bed",         "name": { "ru": "Кровать двуспальная",  "en": "Double bed" },        "w": 160, "l": 200, "h": 45,  "color": "#a7c7e7", "place": "wall",   "rooms": ["bedroom"] },
+    { "id": "singleBed",      "model": "bed",         "name": { "ru": "Кровать односпальная", "en": "Single bed" },        "w": 90,  "l": 190, "h": 40,  "color": "#f4b6c2", "place": "wall",   "rooms": ["bedroom", "kids"] },
+    { "id": "nightstand",     "model": "nightstand",  "name": { "ru": "Тумба прикроватная",   "en": "Nightstand" },        "w": 45,  "l": 40,  "h": 55,  "color": "#e8d8a8", "place": "wall",   "rooms": ["bedroom", "kids"] },
+    { "id": "wardrobe",       "model": "wardrobe",    "name": { "ru": "Шкаф",                 "en": "Wardrobe" },          "w": 120, "l": 60,  "h": 220, "color": "#d2b48c", "place": "wall",   "rooms": ["bedroom", "living", "hallway"] },
+    { "id": "dresser",        "model": "dresser",     "name": { "ru": "Комод",                "en": "Dresser" },           "w": 100, "l": 45,  "h": 85,  "color": "#e3b8b8", "place": "wall",   "rooms": ["bedroom", "living", "kids"] },
+    { "id": "sofa",           "model": "sofa",        "name": { "ru": "Диван",                "en": "Sofa" },              "w": 220, "l": 95,  "h": 85,  "color": "#c3b1e1", "place": "wall",   "rooms": ["living", "office"] },
+    { "id": "armchair",       "model": "sofa",        "name": { "ru": "Кресло",               "en": "Armchair" },          "w": 90,  "l": 85,  "h": 85,  "color": "#b5a3d6", "place": "wall",   "rooms": ["living", "bedroom", "office", "balcony"] },
+    { "id": "coffeeTable",    "model": "coffeeTable", "name": { "ru": "Журнальный столик",    "en": "Coffee table" },      "w": 100, "l": 60,  "h": 45,  "color": "#b08560", "place": "center", "rooms": ["living"] },
+    { "id": "tvStand",        "model": "tvStand",     "name": { "ru": "ТВ-тумба",             "en": "TV stand" },          "w": 160, "l": 40,  "h": 50,  "color": "#8d8a86", "place": "wall",   "rooms": ["living", "bedroom"] },
+    { "id": "shelf",          "model": "shelf",       "name": { "ru": "Стеллаж",              "en": "Bookshelf" },         "w": 80,  "l": 35,  "h": 200, "color": "#bcd4d6", "place": "wall",   "rooms": ["living", "office", "kids", "bedroom"] },
+    { "id": "desk",           "model": "desk",        "name": { "ru": "Стол письменный",      "en": "Desk" },              "w": 120, "l": 70,  "h": 75,  "color": "#b5d8a6", "place": "wall",   "rooms": ["office", "bedroom", "living"] },
+    { "id": "chair",          "model": "chair",       "name": { "ru": "Стул",                 "en": "Chair" },             "w": 45,  "l": 50,  "h": 90,  "color": "#f4c7a1", "place": "center", "rooms": ["kitchen", "office", "living", "balcony", "bedroom"] },
+    { "id": "fileCabinet",    "model": "dresser",     "name": { "ru": "Тумба для бумаг",      "en": "File cabinet" },      "w": 45,  "l": 55,  "h": 70,  "color": "#a9b4bd", "place": "wall",   "rooms": ["office"] },
+
+    { "id": "kidsDesk",       "model": "desk",        "name": { "ru": "Детский стол",         "en": "Kids' desk" },        "w": 100, "l": 60,  "h": 64,  "color": "#9fd8cb", "place": "wall",   "rooms": ["kids"] },
+    { "id": "kidsChair",      "model": "chair",       "name": { "ru": "Детский стул",         "en": "Kids' chair" },       "w": 38,  "l": 40,  "h": 70,  "color": "#ffd166", "place": "center", "rooms": ["kids"] },
+    { "id": "kidsWardrobe",   "model": "wardrobe",    "name": { "ru": "Детский шкаф",         "en": "Kids' wardrobe" },    "w": 90,  "l": 50,  "h": 180, "color": "#f7c59f", "place": "wall",   "rooms": ["kids"] },
+    { "id": "toyBox",         "model": "chest",       "name": { "ru": "Ящик для игрушек",     "en": "Toy box" },           "w": 70,  "l": 40,  "h": 45,  "color": "#ef8f6f", "place": "wall",   "rooms": ["kids"] },
+
+    { "id": "fridge",         "model": "fridge",      "name": { "ru": "Холодильник",          "en": "Fridge" },            "w": 60,  "l": 65,  "h": 185, "color": "#eef0f1", "place": "wall",   "rooms": ["kitchen"] },
+    { "id": "stove",          "model": "stove",       "name": { "ru": "Плита",                "en": "Cooker" },            "w": 60,  "l": 60,  "h": 85,  "color": "#e9eaec", "place": "wall",   "rooms": ["kitchen"] },
+    { "id": "kitchenSink",    "model": "sink",        "name": { "ru": "Тумба с мойкой",       "en": "Sink unit" },         "w": 80,  "l": 60,  "h": 85,  "color": "#f1e6d2", "place": "wall",   "rooms": ["kitchen"] },
+    { "id": "kitchenCabinet", "model": "counter",     "name": { "ru": "Кухонная тумба",       "en": "Kitchen cabinet" },   "w": 60,  "l": 60,  "h": 85,  "color": "#f1e6d2", "place": "wall",   "rooms": ["kitchen"] },
+    { "id": "kitchenTall",    "model": "wardrobe",    "name": { "ru": "Пенал кухонный",       "en": "Tall kitchen unit" }, "w": 60,  "l": 60,  "h": 210, "color": "#f1e6d2", "place": "wall",   "rooms": ["kitchen"] },
+    { "id": "diningTable",    "model": "diningTable", "name": { "ru": "Обеденный стол",       "en": "Dining table" },      "w": 120, "l": 80,  "h": 75,  "color": "#c49a6c", "place": "center", "rooms": ["kitchen", "living"] },
+
+    { "id": "bathtub",        "model": "bathtub",     "name": { "ru": "Ванна",                "en": "Bathtub" },           "w": 170, "l": 75,  "h": 60,  "color": "#ffffff", "place": "wall",   "rooms": ["bathroom"] },
+    { "id": "shower",         "model": "shower",      "name": { "ru": "Душевая кабина",       "en": "Shower" },            "w": 90,  "l": 90,  "h": 200, "color": "#ffffff", "place": "wall",   "rooms": ["bathroom"] },
+    { "id": "washbasin",      "model": "washbasin",   "name": { "ru": "Раковина с тумбой",    "en": "Vanity with basin" }, "w": 60,  "l": 45,  "h": 85,  "color": "#d9e4ea", "place": "wall",   "rooms": ["bathroom"] },
+    { "id": "washer",         "model": "washer",      "name": { "ru": "Стиральная машина",    "en": "Washing machine" },   "w": 60,  "l": 55,  "h": 85,  "color": "#f4f5f6", "place": "wall",   "rooms": ["bathroom", "kitchen"] },
+    { "id": "bathCabinet",    "model": "wardrobe",    "name": { "ru": "Пенал для ванной",     "en": "Bathroom cabinet" },  "w": 40,  "l": 30,  "h": 180, "color": "#d9e4ea", "place": "wall",   "rooms": ["bathroom", "toilet"] },
+    { "id": "toiletBowl",     "model": "toilet",      "name": { "ru": "Унитаз",               "en": "Toilet" },            "w": 38,  "l": 65,  "h": 80,  "color": "#ffffff", "place": "wall",   "rooms": ["toilet", "bathroom"] },
+    { "id": "smallBasin",     "model": "washbasin",   "name": { "ru": "Раковина малая",       "en": "Small basin" },       "w": 45,  "l": 35,  "h": 85,  "color": "#d9e4ea", "place": "wall",   "rooms": ["toilet"] },
+
+    { "id": "balconyTable",   "model": "coffeeTable", "name": { "ru": "Столик балконный",     "en": "Balcony table" },     "w": 60,  "l": 60,  "h": 70,  "color": "#a7865f", "place": "center", "rooms": ["balcony"] },
+    { "id": "plant",          "model": "plant",       "name": { "ru": "Растение в кашпо",     "en": "Potted plant" },      "w": 40,  "l": 40,  "h": 110, "color": "#c76f45", "place": "wall",   "rooms": ["balcony", "living", "office", "hallway"] },
+    { "id": "balconyCabinet", "model": "dresser",     "name": { "ru": "Шкафчик балконный",    "en": "Balcony cabinet" },   "w": 70,  "l": 40,  "h": 110, "color": "#cbb995", "place": "wall",   "rooms": ["balcony"] },
+
+    { "id": "hallWardrobe",   "model": "wardrobe",    "name": { "ru": "Шкаф-купе",            "en": "Sliding wardrobe" },  "w": 150, "l": 60,  "h": 240, "color": "#d8c3a5", "place": "wall",   "rooms": ["hallway"] },
+    { "id": "shoeCabinet",    "model": "dresser",     "name": { "ru": "Обувница",             "en": "Shoe cabinet" },      "w": 80,  "l": 35,  "h": 100, "color": "#cdb79e", "place": "wall",   "rooms": ["hallway"] },
+    { "id": "bench",          "model": "bench",       "name": { "ru": "Банкетка",             "en": "Bench" },             "w": 90,  "l": 38,  "h": 45,  "color": "#9a7b5b", "place": "wall",   "rooms": ["hallway", "balcony"] }
+  ]
+}

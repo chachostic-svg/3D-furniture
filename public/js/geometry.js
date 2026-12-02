@@ -85,42 +85,77 @@
    * Returns { ok: true, x, y, rot } or { ok: false, reason }, where reason is
    *   { type: 'height', cm } | { type: 'room', dw, dl } | { type: 'space', cm }.
    */
-  function findPlace(item, room, others) {
+  /*
+   * Which wall the BACK of an item touches at rotation `rot` (the front faces the
+   * other way): 0° — top, 90° — right, 180° — bottom, 270° — left.
+   */
+  function backAgainstWall(fp, rot, room) {
+    if (rot === 0) return fp.y === 0;
+    if (rot === 90) return fp.x + fp.w === room.w;
+    if (rot === 180) return fp.y + fp.l === room.l;
+    return fp.x === 0;
+  }
+
+  /*
+   * Placement preferences:
+   *   'corner' (default) — first free spot from the top-left, current rotation first;
+   *   'wall'   — back against a wall, front into the room (cabinets, beds, sofas);
+   *   'center' — as close to the middle of the room as possible (tables, chairs).
+   */
+  function findPlace(item, room, others, prefer = 'corner') {
     if (item.h > room.h) return { ok: false, reason: { type: 'height', cm: item.h - room.h } };
 
     const rects = others.filter((o) => o.uid !== item.uid).map((o) => footprint(o));
-    // keep the way the item faces if it fits; otherwise turn it a quarter
-    const rots = [item.rot || 0, ((item.rot || 0) + 90) % 360];
+    const cur = item.rot || 0;
+    // keep the way the item faces if it fits; otherwise turn it a quarter.
+    // Along walls every turn is useful: 0 — top wall, 270 — left, 90 — right, 180 — bottom.
+    const rots = prefer === 'wall' ? [0, 270, 90, 180] : [cur, (cur + 90) % 360];
     let bestDepth = Infinity;
     let fitsEmptyRoom = false;
+    let best = null, bestScore = null;
 
-    for (const rot of rots) {
+    const better = (a, b) => {
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+      return false;
+    };
+
+    for (let ri = 0; ri < rots.length; ri++) {
+      const rot = rots[ri];
       const fp = footprint(item, rot, 0, 0);
       if (fp.w > room.w || fp.l > room.l) continue;
       fitsEmptyRoom = true;
       const xs = candidates(fp.w, room.w, rects, 'x', 'w');
       const ys = candidates(fp.l, room.l, rects, 'y', 'l');
+      if (prefer === 'center') {
+        xs.push(Math.round((room.w - fp.w) / 2));
+        ys.push(Math.round((room.l - fp.l) / 2));
+      }
       for (const y of ys) {
         for (const x of xs) {
           const here = { x, y, w: fp.w, l: fp.l };
           let depth = 0;
           for (const r of rects) depth = Math.max(depth, overlapDepth(here, r));
-          if (depth === 0) return { ok: true, x, y, rot };
-          bestDepth = Math.min(bestDepth, depth);
+          if (depth > 0) { bestDepth = Math.min(bestDepth, depth); continue; }
+          if (prefer === 'corner') return { ok: true, x, y, rot };
+          const score = prefer === 'wall'
+            ? [backAgainstWall(here, rot, room) ? 0 : 1, ri, y, x]
+            : [Math.hypot(x + fp.w / 2 - room.w / 2, y + fp.l / 2 - room.l / 2), ri, y, x];
+          if (!best || better(score, bestScore)) { best = { ok: true, x, y, rot }; bestScore = score; }
         }
       }
     }
+    if (best) return best;
 
     if (!fitsEmptyRoom) {
       // Even an empty room is too small: report the rotation that misses the least.
-      let best = null;
+      let least = null;
       for (const rot of [0, 90]) {
         const fp = footprint(item, rot, 0, 0);
         const dw = Math.max(0, fp.w - room.w);
         const dl = Math.max(0, fp.l - room.l);
-        if (!best || dw + dl < best.dw + best.dl) best = { dw, dl };
+        if (!least || dw + dl < least.dw + least.dl) least = { dw, dl };
       }
-      return { ok: false, reason: { type: 'room', dw: best.dw, dl: best.dl } };
+      return { ok: false, reason: { type: 'room', dw: least.dw, dl: least.dl } };
     }
     return { ok: false, reason: { type: 'space', cm: bestDepth } };
   }

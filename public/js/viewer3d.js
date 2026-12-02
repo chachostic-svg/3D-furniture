@@ -14,8 +14,9 @@
  *   night — moonlight outside and faint through the windows, ceiling lamps on.
  *   The lamps can also be switched on or off by hand.
  *
- * Usage: Viewer3D.open({ room, items, problems, windows, userHeight, onHeightChange })
- * from a click handler (fullscreen needs a user gesture).
+ * Usage (app.js): Viewer3D.show(data) when the 3D pane appears, Viewer3D.update(data)
+ * whenever the plan changes — the 3D view follows the plan live — and Viewer3D.hide()
+ * when the pane is hidden. Its "full screen" button blows the pane up to the whole screen.
  */
 (function () {
   const FOV = (60 * Math.PI) / 180;
@@ -172,37 +173,45 @@
       groups[name].count = data.length / 9;
     }
 
-    let lights = null, sky = [0, 0, 0];
-    function upload(scene, light) {
-      setGroup('outdoor', scene.outdoor.tri);
-      setGroup('indoor', scene.indoor.tri);
-      setGroup('indoorLines', scene.indoor.lines);
-      setGroup('emissive', scene.emissive.tri);
-      setGroup('glass', scene.glass.tri);
-      setGroup('stars', scene.stars);
+    let ready = false, sky = [0, 0, 0];
 
-      // lights are fixed until the next upload
-      const wins = scene.lights.windows.slice(0, MAX_WINDOWS);
-      const lamps = scene.lights.lamps.slice(0, MAX_LAMPS);
+    // Landscape, sun or moon, stars: changes only with the room size and the time of day.
+    function uploadOutdoor(o) {
+      setGroup('outdoor', o.outdoor.tri);
+      setGroup('sky', o.sky.tri);
+      setGroup('stars', o.stars);
+      gl.uniform3fv(loc.sunDir, o.sunDir);
+    }
+
+    // Room, furniture, windows, lamps: rebuilt whenever the plan changes.
+    function uploadIndoor(i) {
+      setGroup('indoor', i.indoor.tri);
+      setGroup('indoorLines', i.indoor.lines);
+      setGroup('bulbs', i.bulbs.tri);
+      setGroup('glass', i.glass.tri);
+      const wins = i.lights.windows.slice(0, MAX_WINDOWS);
+      const lamps = i.lights.lamps.slice(0, MAX_LAMPS);
       const pos = new Float32Array(MAX_WINDOWS * 3), dir = new Float32Array(MAX_WINDOWS * 3), size = new Float32Array(MAX_WINDOWS);
-      wins.forEach((w, i) => { pos.set(w.pos, i * 3); dir.set(w.dir, i * 3); size[i] = w.size; });
+      wins.forEach((w, k) => { pos.set(w.pos, k * 3); dir.set(w.dir, k * 3); size[k] = w.size; });
       const lampPos = new Float32Array(MAX_LAMPS * 3);
-      lamps.forEach((p, i) => lampPos.set(p, i * 3));
+      lamps.forEach((q, k) => lampPos.set(q, k * 3));
       gl.uniform3fv(loc.winPos, pos);
       gl.uniform3fv(loc.winDir, dir);
       gl.uniform1fv(loc.winSize, size);
       gl.uniform1i(loc.winCount, wins.length);
       gl.uniform3fv(loc.lampPos, lampPos);
       gl.uniform1i(loc.lampCount, lamps.length);
+      ready = true;
+    }
+
+    function setLight(light, lampOn) {
       gl.uniform3fv(loc.ambIn, light.ambIn);
       gl.uniform3fv(loc.ambOut, light.ambOut);
-      gl.uniform3fv(loc.sunDir, scene.sunDir);
       gl.uniform3fv(loc.sunCol, light.sun);
       gl.uniform3fv(loc.winCol, light.win);
-      gl.uniform3fv(loc.lampCol, light.lampOn ? light.lamp : [0, 0, 0]);
+      gl.uniform3fv(loc.lampCol, lampOn ? light.lamp : [0, 0, 0]);
       gl.uniform3fv(loc.fogCol, light.sky);
       sky = light.sky;
-      lights = true;
     }
 
     function bind(name) {
@@ -226,7 +235,7 @@
     }
 
     function draw(mvp, eye) {
-      if (!lights) return;
+      if (!ready) return;
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(sky[0], sky[1], sky[2], 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -243,7 +252,8 @@
       drawGroup('outdoor', gl.TRIANGLES, 2);
       drawGroup('indoor', gl.TRIANGLES, 1);
       drawGroup('indoorLines', gl.LINES, 1);
-      drawGroup('emissive', gl.TRIANGLES, 0);
+      drawGroup('sky', gl.TRIANGLES, 0);
+      drawGroup('bulbs', gl.TRIANGLES, 0);
       drawGroup('stars', gl.POINTS, 0);
 
       // glass last: see-through, both sides, does not hide what is behind it
@@ -255,14 +265,16 @@
       gl.depthMask(true);
     }
 
-    return { upload, draw };
+    return { uploadOutdoor, uploadIndoor, setLight, draw };
   }
+
 
   // ---------- viewer ----------
   const $ = (id) => document.getElementById(id);
-  let el, canvas, renderer, hint, crosshair, heightInput, dayBtn, lampBtn;
-  let open = false, mode = 'overview', raf = 0, lastTime = 0;
+  let el, canvas, renderer, hint, crosshair, heightInput, dayBtn, lampBtn, fullBtn;
+  let shown = false, full = false, mode = 'overview', raf = 0, lastTime = 0;
   let data = null, room = null, rects = [];
+  let outdoorKey = '', indoorDirty = false, roomKey = '';
   let night = false, lampsOn = false;
   let userHeight = 170, onHeightChange = null;
   const keys = new Set();
@@ -273,6 +285,10 @@
   // Eyes are about 7 % below the top of the head; never above the ceiling.
   const eyeHeight = () => Math.round(clamp(userHeight * 0.93, 20, room.h - 10));
 
+  // Keys drive the 3D view only when it has focus (or fills the screen), so the
+  // plan next to it keeps its own arrow keys.
+  const active = () => shown && (full || document.activeElement === canvas || document.pointerLockElement === canvas);
+
   function init() {
     if (el) return;
     el = $('viewer3d');
@@ -282,6 +298,7 @@
     heightInput = $('v3dHeight');
     dayBtn = $('v3dDay');
     lampBtn = $('v3dLamps');
+    fullBtn = $('v3dFull');
     try {
       renderer = createRenderer(canvas);
     } catch (e) {
@@ -291,15 +308,17 @@
 
     $('v3dOverview').addEventListener('click', () => setMode('overview'));
     $('v3dWalk').addEventListener('click', () => setMode('walk'));
-    $('v3dClose').addEventListener('click', close);
+    fullBtn.addEventListener('click', () => setFull(!full));
     dayBtn.addEventListener('click', () => {
       night = !night;
       lampsOn = night; // lamps come on at night and go off in the morning
-      rebuild();
+      indoorDirty = true;
+      applyLight();
     });
     lampBtn.addEventListener('click', () => {
       lampsOn = !lampsOn;
-      rebuild();
+      indoorDirty = true;
+      applyLight();
     });
 
     heightInput.addEventListener('input', () => {
@@ -312,6 +331,7 @@
     });
 
     canvas.addEventListener('pointerdown', (e) => {
+      canvas.focus();
       if (mode === 'walk' && !document.pointerLockElement && canvas.requestPointerLock) {
         try {
           const p = canvas.requestPointerLock();
@@ -336,20 +356,24 @@
     }, { passive: false });
 
     window.addEventListener('keydown', (e) => {
-      if (!open) return;
-      if (e.key === 'Escape' && !document.pointerLockElement) { close(); return; }
+      if (!active()) return;
+      if (e.key === 'Escape') {
+        if (!document.pointerLockElement && full) setFull(false);
+        return;
+      }
       if (e.target && e.target.tagName === 'INPUT') return; // typing the height, not walking
       if (e.code === 'KeyN') { dayBtn.click(); return; }
       if (e.code === 'KeyL') { lampBtn.click(); return; }
+      if (e.code === 'KeyF') { fullBtn.click(); return; }
       keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => keys.delete(e.code));
     window.addEventListener('blur', () => keys.clear());
-    window.addEventListener('resize', resize);
+    canvas.addEventListener('blur', () => keys.clear());
     document.addEventListener('fullscreenchange', () => {
-      // leaving fullscreen (Esc) closes the 3D view
-      if (open && !document.fullscreenElement && el.dataset.fullscreen === '1') close();
+      // leaving the browser's fullscreen (Esc) also leaves the full-window view
+      if (full && !document.fullscreenElement && el.dataset.fullscreen === '1') setFull(false);
     });
   }
 
@@ -363,17 +387,51 @@
     }
   }
 
-  function resize() {
-    if (!open) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(canvas.clientWidth * dpr);
-    canvas.height = Math.round(canvas.clientHeight * dpr);
+  function setFull(on) {
+    full = on;
+    el.classList.toggle('full', on);
+    document.body.style.overflow = on ? 'hidden' : '';
+    if (on) {
+      el.dataset.fullscreen = '0';
+      if (el.requestFullscreen) {
+        el.requestFullscreen()
+          .then(() => { el.dataset.fullscreen = '1'; })
+          .catch(() => { /* not allowed: the view still covers the window */ });
+      }
+      canvas.focus();
+    } else {
+      el.dataset.fullscreen = '0';
+      if (document.pointerLockElement) document.exitPointerLock();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+    updateHud();
   }
 
-  function rebuild() {
-    const scene = Scene3D.build({ ...data, room, night, lampsOn });
-    renderer.upload(scene, { ...LIGHT[night ? 'night' : 'day'], lampOn: lampsOn });
+  function applyLight() {
+    renderer.setLight(LIGHT[night ? 'night' : 'day'], lampsOn);
     updateHud();
+  }
+
+  // Brings the GPU buffers up to date with `data` (called from the frame loop).
+  function sync() {
+    const key = `${room.w}x${room.l}x${room.h}:${night}`;
+    if (key !== outdoorKey) {
+      renderer.uploadOutdoor(Scene3D.buildOutdoor({ room, night }));
+      outdoorKey = key;
+    }
+    if (indoorDirty) {
+      renderer.uploadIndoor(Scene3D.buildIndoor({ ...data, room, lampsOn }));
+      indoorDirty = false;
+    }
+  }
+
+  function fitOrbit() {
+    orbit.yaw = 0;
+    orbit.pitch = -0.75;
+    // fit the room in the narrower side of the view
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    const halfTan = Math.tan(FOV / 2) * Math.min(1, aspect || 1);
+    orbit.dist = Math.max(room.w, room.l) * 0.75 / halfTan + room.h;
   }
 
   // ---------- walking and collisions ----------
@@ -408,12 +466,14 @@
   }
 
   function updateHud() {
+    if (!el || !room) return;
     const t = I18n.t;
     hint.textContent = mode === 'walk'
       ? t('v3d.hintWalk') + ' ' + t('v3d.eye', { cm: eyeHeight() }) + ' ' + t('v3d.hintLight')
       : t('v3d.hintOverview') + ' ' + t('v3d.hintLight');
     dayBtn.textContent = t(night ? 'v3d.night' : 'v3d.day');
     lampBtn.classList.toggle('active', lampsOn);
+    fullBtn.textContent = t(full ? 'v3d.exitFull' : 'v3d.full');
     el.classList.toggle('night', night);
   }
 
@@ -436,12 +496,15 @@
 
   // ---------- frame ----------
   function frame(time) {
-    if (!open) return;
+    if (!shown) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (time - (lastTime || time)) / 1000);
     lastTime = time;
-    if (canvas.width !== Math.round(canvas.clientWidth * (window.devicePixelRatio || 1))) resize();
-    const aspect = canvas.width / Math.max(1, canvas.height);
+    const dpr = window.devicePixelRatio || 1;
+    const cw = Math.round(canvas.clientWidth * dpr), ch = Math.round(canvas.clientHeight * dpr);
+    if (!cw || !ch) return; // pane not laid out yet
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    sync();
 
     let eye, target, near;
     if (mode === 'overview') {
@@ -452,14 +515,14 @@
       target = t;
       near = 10;
     } else {
-      step(dt);
+      if (active()) step(dt);
       const y = eyeHeight();
       const cp = Math.cos(walker.pitch);
       eye = [walker.x, y, walker.z];
       target = [walker.x + cp * Math.sin(walker.yaw), y + Math.sin(walker.pitch), walker.z - cp * Math.cos(walker.yaw)];
       near = 5;
     }
-    const proj = perspective(FOV, aspect, near, 80000);
+    const proj = perspective(FOV, cw / ch, near, 80000);
     renderer.draw(mul(proj, lookAt(eye, target, [0, 1, 0])), eye);
   }
 
@@ -475,53 +538,65 @@
     canvas.focus();
   }
 
-  function openViewer(input) {
+  /*
+   * New plan data: { room, items, problems, windows, floor, wall, userHeight, onHeightChange }.
+   * Cheap to call often — the inside is rebuilt once, on the next frame.
+   */
+  function update(input) {
     init();
-    if (!renderer) {
-      alert(I18n.t('v3d.noWebgl'));
-      return;
-    }
-    data = { items: input.items, problems: input.problems, windows: input.windows || [] };
+    data = { items: input.items, problems: input.problems, windows: input.windows || [], floor: input.floor, wall: input.wall };
     room = { ...input.room };
-    userHeight = input.userHeight || 170;
-    onHeightChange = input.onHeightChange || null;
-    heightInput.value = userHeight;
     rects = input.items.map((it) => Geometry.footprint(it));
-    rebuild();
-
-    orbit.yaw = 0;
-    orbit.pitch = -0.75;
-    // fit the room in the narrower side of the screen
-    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    const halfTan = Math.tan(FOV / 2) * Math.min(1, aspect);
-    orbit.dist = Math.max(room.w, room.l) * 0.75 / halfTan + room.h;
-
-    el.hidden = false;
-    open = true;
-    el.dataset.fullscreen = '0';
-    if (el.requestFullscreen) {
-      el.requestFullscreen()
-        .then(() => { el.dataset.fullscreen = '1'; })
-        .catch(() => { /* fullscreen not allowed: the overlay still covers the window */ });
+    onHeightChange = input.onHeightChange || onHeightChange;
+    if (input.userHeight && document.activeElement !== heightInput) {
+      userHeight = input.userHeight;
+      heightInput.value = userHeight;
     }
-    document.body.style.overflow = 'hidden';
-    resize();
-    setMode('overview');
-    lastTime = 0;
-    raf = requestAnimationFrame(frame);
+    const key = `${room.w}x${room.l}x${room.h}`;
+    if (key !== roomKey) {
+      roomKey = key;
+      fitOrbit();
+      if (mode === 'walk') spawn();
+    }
+    indoorDirty = true;
+    updateHud();
   }
 
-  function close() {
-    if (!open) return;
-    open = false;
+  /** Starts drawing into the 3D pane. */
+  function show(input) {
+    init();
+    if (!renderer) {
+      hint.textContent = I18n.t('v3d.noWebgl');
+      return;
+    }
+    const first = !room;
+    update(input);
+    if (first) {
+      applyLight();
+      setMode('overview');
+    }
+    fitOrbit();
+    if (!shown) {
+      shown = true;
+      lastTime = 0;
+      raf = requestAnimationFrame(frame);
+    }
+  }
+
+  /** Stops drawing (the pane is hidden). */
+  function hide() {
+    if (!el) return;
+    if (full) setFull(false);
+    shown = false;
     cancelAnimationFrame(raf);
     keys.clear();
     dragging = null;
-    if (document.pointerLockElement) document.exitPointerLock();
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    el.hidden = true;
-    document.body.style.overflow = '';
   }
 
-  window.Viewer3D = { open: openViewer, close, isOpen: () => open };
+  window.Viewer3D = {
+    show, hide, update,
+    isShown: () => shown,
+    hasKeys: () => !!el && active(), // true while the 3D view takes the keyboard
+    refreshTexts: updateHud,
+  };
 })();
